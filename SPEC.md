@@ -343,7 +343,7 @@ section 10.2, and LINK_CHAIN_ORDER and LINK_HEAD are links of section 10.3.
 
 ### 3.8 Size
 
-Measured on JCS(envelope) with the genesis text of section 7.3.
+Measured on JCS(envelope) with the current text of section 7.3.
 
 **Recipe.** Build each layout with every hash `a` x 64, key ids `a` x 8, K `A` x 43, V and
 `handover_signature` `A` x 86, `outputValue` `A` x 128, drand `signature` `a` x 96, ids
@@ -1012,7 +1012,10 @@ A verifier checks the member at SHAPE (section 10.2), after the signature has pa
 
 1. d MUST be in CONSTRUCTIONS_ACCEPTED (section 9), or the proof fails with
    `construction_mismatch`. A string that does not match the pattern, or a value of any
-   other type, fails with `shape_invalid`.
+   other type, fails with `shape_invalid`. CONSTRUCTIONS_ACCEPTED holds every text
+   Truestamp has issued proofs under, the current text of section 7.3 and each earlier one,
+   and a text once accepted is never removed from it, so a proof keeps verifying after a
+   later text replaces the one it carries.
 2. A verifier MUST NOT interpret the text or fetch the URL, and MUST NOT read the member
    except at this check. Each of Truestamp's verifiers has a test that asserts this
    (section 10.6).
@@ -1025,7 +1028,11 @@ A verifier checks the member at SHAPE (section 10.2), after the signature has pa
 
 ### 7.3 The text
 
-The genesis text: 29 rows, 9,756 octets under JCS, digest
+Truestamp issues proofs under one text at a time, the current text, which this section
+prints. A proof carries the text it was issued under, and a verifier accepts the current
+text and every earlier one (below).
+
+The current text: 29 rows, 9,756 octets under JCS, digest
 `cc0cc252b89ae7bceb9c8a69b42544b828e4f0171ffe2868641d1e0e09bef377`. Every value is printable
 ASCII with no `"` or `\`. To reproduce the digest, parse the object below, serialize it
 with sorted keys and no whitespace (exactly JCS for this object), and hash it:
@@ -1065,6 +1072,17 @@ with sorted keys and no whitespace (exactly JCS for this object), and hash it:
 }
 ```
 
+**Earlier texts.** The genesis text, digest
+`c0d70826d7501d5089184d1947bad3dcc33c3172269d425f16fc0025ed07df49`, has 28 rows and 8,720
+octets under JCS. It is the current text without the `drand` row, with `encoding` naming
+no drand signature, and with `submitted_after` drawing the edge from NIST, Stellar and
+Bitcoin alone, as these rules stood before drand became an entropy source (section 6.5).
+Truestamp issued proofs under it until the current text replaced it, and those proofs carry
+it in full or by reference. Its exact bytes are in `spec/constructions/` (section 9), and
+its digest stays in CONSTRUCTIONS_ACCEPTED (section 7.2). No verifier interprets a text
+(section 7.1), so a proof that carries it is verified exactly as one that carries the
+current text.
+
 Among the rules the text leaves to this document are parsing's size cap, byte order mark
 and overflow (section 10.1), canonical base64url (section 2.4), POLICY's network equality
 (section 10.2, step 8), which keyring governs (section 8), the decoding steps of a drand
@@ -1076,8 +1094,9 @@ everything else it summarizes, its `specification` row makes this document gover
 The `checks` row stops a walk from starting at a carried value (the graft defect), and the
 `keyring` row stops a self-signed proof from passing as Truestamp's. The CI of each of
 Truestamp's implementations extracts every `SHA-256(0xNN || ...)` in the text and asserts
-that the byte and the preimage name match the registry, and that the set of rows equals
-this one. Reference mode saves 9,633 octets per proof, and `none` 140 more.
+that the byte and the preimage name match the registry, in the current text and in each
+earlier one, and that the current text's set of rows equals this one. Reference mode saves
+9,633 octets per proof, and `none` 140 more.
 
 ### 7.4 The agent-sufficiency acceptance test
 
@@ -1519,8 +1538,10 @@ The pins are a verifier's trust policy, and each is published as a file under `s
   production keyring MUST NOT contain any of them (section 6.4). A verifier MUST validate
   every keyring when it loads it.
 - **Literals:** `format`, `version` 1, `signature.alg`, CONSTRUCTIONS_ACCEPTED (the digests
-  of the texts under `spec/constructions/`), and `spec/schema.json`: the type registry,
-  closed member sets, presence by type and patterns.
+  of the texts under `spec/constructions/`, the current text of section 7.3 and each
+  earlier one), and `spec/schema.json`: the type registry, closed member sets, presence by
+  type and patterns. Texts are only ever added to `spec/constructions/`, never removed or
+  changed, so a proof issued under an earlier text keeps verifying.
 - **Networks:** a commitment pin per chain and, separately, an entropy pin per source that
   has a network, Stellar's, Bitcoin's and drand's. drand is an entropy source and never a
   commitment chain: it has an entropy pin and no commitment pin, and `drand` appears in
@@ -1642,7 +1663,8 @@ operator pin (below).
 | `network-pins.json` | the default network pins of each E_v, the table above, as `{<E_v>: {commitment, entropy}}`, each an object from the chain's or the source's name to its network, as a case's `networks` (section 13.2); `commitment` names Stellar and Bitcoin, and `entropy` names Stellar, Bitcoin and drand |
 | `value-classes.json` | the value classes of section 3.7, by JSON Pointer pattern |
 | `schema.json` | the closed schema of the envelope and of every type |
-| `constructions/cc0cc252b89ae7bceb9c8a69b42544b828e4f0171ffe2868641d1e0e09bef377.json` | the text of section 7.3, as its exact JCS bytes |
+| `constructions/c0d70826d7501d5089184d1947bad3dcc33c3172269d425f16fc0025ed07df49.json` | the genesis text, an earlier text of section 7.3, as its exact JCS bytes |
+| `constructions/cc0cc252b89ae7bceb9c8a69b42544b828e4f0171ffe2868641d1e0e09bef377.json` | the current text of section 7.3, as its exact JCS bytes |
 | `keyring.production.json` | the compiled pin of section 8.3, a keyring in the form of section 10.2, step 0 |
 | `keys.nonproduction.json` | the public keys of the dev, test and staging environments, as `{keys}`, one object per key: `{environment, key_id, public_key}`, with `public_key` a B64U32 and `key_id` its key id |
 | `reason-codes.json` | the table of section 12.1, one object per row, in the table's order, with `sub_reasons` on the rows of `malformed_json` and `invalid_envelope` (section 12.1) |
@@ -3248,7 +3270,11 @@ section 10 reports that check. Each class below says what its cases assert.
 - **Sameness.** Each sound proof re-indented, with CRLF line ends, a trailing newline,
   members reordered, strings escaped and `1.0` for an integer gives exactly the original's
   rows and trace (section 3.1). Each sound proof in the reference mode and in mode `none`
-  gives the original's verdict (section 7.2). `1e-400` in claims is read as 0 and passes.
+  gives the original's verdict (section 7.2). Each sound proof with no drand object, as
+  Truestamp issued proofs before drand, gives exactly the original's rows and trace when it
+  carries the genesis text of section 7.3 in full, and the original's rows when it names
+  that text by reference, so an earlier text stays accepted. `1e-400` in claims is read as
+  0 and passes.
   A claims number spelled with 637 characters reads as the binary64 value nearest it,
   75.75960580580087, and passes, and `1.7976931348623158e308` in claims reads as the
   largest binary64 value and passes. A sound proof padded with whitespace to exactly

@@ -520,7 +520,7 @@ defmodule Generator.Cases.Shape do
 
   defp constructions(item) do
     text = item["constructions"]
-    [digest] = accepted()
+    {digest, _bytes} = Spec.constructions_current()
 
     changed =
       Map.update!(text, "block_hash", fn "SHA-256(0x31 || JCS(record))" ->
@@ -542,11 +542,6 @@ defmodule Generator.Cases.Shape do
     |> Enum.map(fn {id, value, code} ->
       signed(id, %{item | "constructions" => value}, {:fail, code, "/constructions", "SHAPE"})
     end)
-  end
-
-  defp accepted do
-    for path <- Path.wildcard(Path.join(Spec.root(), "spec/constructions/*.json")),
-        do: Path.basename(path, ".json")
   end
 
   defp reference(host, digest), do: "https://#{host}/.well-known/constructions-#{digest}.json"

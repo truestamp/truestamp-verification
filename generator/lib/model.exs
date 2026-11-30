@@ -481,9 +481,7 @@ defmodule Generator.Model do
 
   # Check 6.
   defp constructions(%{"constructions" => value}) do
-    accepted =
-      for path <- Path.wildcard(Path.join(Spec.root(), "spec/constructions/*.json")),
-          do: Path.basename(path, ".json")
+    accepted = Map.keys(Spec.constructions_accepted())
 
     if digest(value) not in accepted, do: [{"construction_mismatch", "/constructions"}]
   end

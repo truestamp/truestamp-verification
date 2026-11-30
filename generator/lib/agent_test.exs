@@ -175,7 +175,7 @@ defmodule Generator.AgentTest do
   end
 
   defp base_envelope(envelope, :reference) do
-    [{digest, _bytes}] = [constructions()]
+    {digest, _bytes} = constructions()
     url = "https://www.truestamp.com/.well-known/constructions-#{digest}.json"
     Case.sign(%{envelope["proof"] | "constructions" => url})
   end
@@ -185,11 +185,9 @@ defmodule Generator.AgentTest do
   defp written(envelope, :reformatted), do: Sound.reformatted(envelope)
   defp written(envelope, _form), do: Case.served(envelope)
 
-  # The one accepted text, as its digest and its exact bytes.
-  defp constructions do
-    [path] = Path.wildcard(Path.join(Spec.root(), "spec/constructions/*.json"))
-    {Path.basename(path, ".json"), File.read!(path)}
-  end
+  # The current text, the one Truestamp issues proofs under (SPEC.md 7.3), as its digest and
+  # its exact bytes. Earlier texts stay accepted, but a session is given only this one.
+  defp constructions, do: Spec.constructions_current()
 
   # The replay of a fixture: every read a verifier of the signature method makes online for any
   # of its proofs, under the pins every sound proof passes POLICY under, answered by the
@@ -694,8 +692,8 @@ defmodule Generator.AgentTest do
 
   # Each proof file in its fixture's form: fixture 2's reformatted (Generator.Cases.Sound),
   # never the served form; every other fixture's served; and fixture 3's in reference mode,
-  # naming the text beside it, whose bytes are those of spec/constructions/, while every other
-  # fixture's proofs carry the text in full.
+  # naming the text beside it, whose bytes are the current text's under spec/constructions/,
+  # while every other fixture's proofs carry the current text in full.
   defp file_form(run) do
     {:ok, envelope} = Parse.read(run.bytes)
     constructions = envelope["proof"]["constructions"]
@@ -718,7 +716,7 @@ defmodule Generator.AgentTest do
     mode =
       case {run.form, run.constructions} do
         {:reference, [path]} ->
-          [{digest, bytes}] = [constructions()]
+          {digest, bytes} = constructions()
 
           truth(
             "agent-test #{run.id}: its proof names the text beside it, in reference mode",

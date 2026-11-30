@@ -10,7 +10,8 @@ defmodule Generator.Positive do
   - the envelope: its members, `alg`, K is VECTOR_KEY, and V verifies over the `proof_hash`
     computed here; the served form and MAX_DOCUMENT_OCTETS are checked with the file forms;
   - the pinned members: `environment` is `test`, `format`, `version`, the type its name gives,
-    and the constructions text in full, whose digest is an accepted one;
+    and the constructions text in full, the current text of SPEC.md 7.3, which is an accepted
+    one (an earlier text stays accepted, but no proof made today carries one);
   - the checks of SHAPE beyond the schema, with the empty-root rule of SPEC.md 5.4 (the Elixir
     tests hold the proofs to spec/schema.json);
   - POLICY, every `network` against the pins below;
@@ -188,10 +189,8 @@ defmodule Generator.Positive do
   end
 
   defp pinned(name, proof) do
-    accepted =
-      for path <- Path.wildcard(Path.join(Spec.root(), "spec/constructions/*.json")),
-          into: %{},
-          do: {Path.basename(path, ".json"), File.read!(path)}
+    accepted = Spec.constructions_accepted()
+    {current, _bytes} = Spec.constructions_current()
 
     text = proof["constructions"]
     digest = Bytes.hex(:crypto.hash(:sha256, JCS.encode(text)))
@@ -211,7 +210,8 @@ defmodule Generator.Positive do
         "#{name}: constructions, an accepted text's exact bytes",
         JCS.encode(text),
         accepted[digest]
-      )
+      ),
+      expect("#{name}: constructions, the current text", digest, current)
     ]
   end
 

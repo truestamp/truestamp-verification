@@ -18,7 +18,11 @@ defmodule Generator.Cases.Sound do
     U+007E as a `\\u` escape, astral characters as surrogate pairs) and every integer written
     with `.0`, gives exactly the sound case's rows and trace (`sameness-format-<name>`). Each
     sound proof in the reference mode and in mode `none`, signed again, gives the sound case's
-    rows, so its verdict (`sameness-reference-<name>`, `sameness-none-<name>`). `1e-400` in
+    rows, so its verdict (`sameness-reference-<name>`, `sameness-none-<name>`). Each sound
+    proof with no drand object, carrying an earlier accepted text in full and naming it by
+    reference, signed again, gives the sound case's rows, and in full its trace too
+    (`sameness-text_<d>-<name>`, `sameness-reference_<d>-<name>`, <d> the first 8 hex digits
+    of that text's digest), so accepted texts stay accepted (SPEC.md 7.2). `1e-400` in
     claims reads as 0 and passes (`sameness-underflow`); a claims number spelled with 637
     characters, the point halfway between 75.75960580580087 and the binary64 value below it
     followed by 586 zeros and a 1, reads as 75.75960580580087 and passes, a spelling on which
@@ -51,6 +55,7 @@ defmodule Generator.Cases.Sound do
       Enum.map(names, &format_case(&1, sound[&1])),
       Enum.map(names, &mode_case(&1, sound[&1], :reference)),
       Enum.map(names, &mode_case(&1, sound[&1], :none)),
+      earlier_texts(names, sound),
       underflow(sound[@alone]),
       long_spelling(sound[@alone]),
       largest_double(sound[@alone]),
@@ -137,13 +142,12 @@ defmodule Generator.Cases.Sound do
   end
 
   defp mode_case(name, %{proof: proof}, :reference) do
-    [digest] = accepted()
-    url = "https://www.truestamp.com/.well-known/constructions-#{digest}.json"
+    {digest, _bytes} = Spec.constructions_current()
 
     same(
       "sameness-reference-" <> name,
       name,
-      {:served, Case.sign(%{proof | "constructions" => url})}
+      {:served, Case.sign(%{proof | "constructions" => reference(digest)})}
     )
   end
 
@@ -155,9 +159,35 @@ defmodule Generator.Cases.Sound do
         {:served, Case.sign(Map.delete(proof, "constructions"))}
       )
 
-  defp accepted do
-    for path <- Path.wildcard(Path.join(Spec.root(), "spec/constructions/*.json")),
-        do: Path.basename(path, ".json")
+  defp reference(digest), do: "https://www.truestamp.com/.well-known/constructions-#{digest}.json"
+
+  # Each sound proof with no drand object, as Truestamp issued proofs before drand was an
+  # entropy source, under each earlier accepted text, signed again: carrying that text in full,
+  # which gives exactly the sound case's rows and trace, since no row of DERIVE names a row
+  # that text lacks (`sameness-text_<d>-<name>`), and naming it by reference, which gives the
+  # sound case's rows (`sameness-reference_<d>-<name>`), <d> the first 8 hex digits of its
+  # digest. A verifier that accepted only the current text would fail each at SHAPE.
+  defp earlier_texts(names, sound) do
+    {current, _bytes} = Spec.constructions_current()
+
+    for {digest, bytes} <- Enum.sort(Spec.constructions_accepted()),
+        digest != current,
+        text = Spec.json!(bytes, "spec/constructions/#{digest}.json"),
+        name <- names,
+        %{proof: proof} = sound[name],
+        Derive.drand_objects(proof) == [],
+        short = binary_part(digest, 0, 8) do
+      full = Case.sign(%{proof | "constructions" => text})
+      by_reference = Case.sign(%{proof | "constructions" => reference(digest)})
+
+      [
+        %{
+          same("sameness-text_#{short}-" <> name, name, {:served, full})
+          | trace: "positive/#{name}.trace.json"
+        },
+        same("sameness-reference_#{short}-" <> name, name, {:served, by_reference})
+      ]
+    end
   end
 
   # An item whose claims hold 0, hashed as such, written in its file as 1e-400.

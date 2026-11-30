@@ -67,12 +67,11 @@ defmodule Generator.Proofs do
     end
   end
 
-  # The one accepted constructions text, from its file under spec/constructions/.
+  # The current constructions text, the one SPEC.md 7.3 prints, from its file under
+  # spec/constructions/. Earlier texts stay accepted, but no proof made today carries one.
   defp constructions do
-    case Path.wildcard(Path.join(Spec.root(), "spec/constructions/*.json")) do
-      [path] -> path |> File.read!() |> Spec.json!(path)
-      paths -> raise ArgumentError, "expected one constructions text, found #{length(paths)}"
-    end
+    {digest, bytes} = Spec.constructions_current()
+    Spec.json!(bytes, "spec/constructions/#{digest}.json")
   end
 
   # The message each rotation block's handover signed, by the block's hash.

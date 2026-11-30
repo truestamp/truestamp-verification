@@ -45,6 +45,35 @@ defmodule Generator.Spec do
   @doc "The text of SPEC.md."
   def spec_md, do: root() |> Path.join("SPEC.md") |> File.read!()
 
+  @doc """
+  The accepted constructions texts of SPEC.md 7.2 and 9, the files under spec/constructions/,
+  as a map from each text's digest to its exact bytes. Texts are only ever added there, so
+  this holds every text Truestamp has issued proofs under.
+  """
+  def constructions_accepted do
+    for path <- Path.wildcard(Path.join(root(), "spec/constructions/*.json")),
+        into: %{},
+        do: {Path.basename(path, ".json"), File.read!(path)}
+  end
+
+  @doc """
+  The current constructions text, the one SPEC.md 7.3 prints and every proof the generator
+  makes carries, as `{digest, exact bytes}`: the accepted text whose digest 7.3 states as the
+  current text's. Every other accepted text is an earlier one, which verifiers still accept.
+  """
+  def constructions_current do
+    [_before, section] = String.split(spec_md(), "\n### 7.3 The text\n", parts: 2)
+
+    [digest] =
+      Regex.run(
+        ~r/The current text: \d+ rows, [\d,]+ octets under JCS, digest\s+`([0-9a-f]{64})`/,
+        section,
+        capture: :all_but_first
+      )
+
+    {digest, Map.fetch!(constructions_accepted(), digest)}
+  end
+
   @doc "The value of the file `name` under spec/, read once per run."
   def read(name) do
     case Process.get({__MODULE__, name}) do
