@@ -39,7 +39,8 @@ from lockdown import KEEP  # noqa: E402
 ENV_FILE = os.path.join(HERE, "agent-test.sbxenv.yaml")
 PINS = {"cryptography": "50.0.2", "rfc8785": "0.1.4", "py-arkworks-bls12381": "0.5.0"}
 TOOLS = ["Bash", "Edit", "Read", "Write"]
-BUILT_IN_PLUGINS = {"telemetry", "agents-md"}
+# The plugins built into the pinned Claude Code (2.1.332), each reported with path "builtin".
+BUILT_IN_PLUGINS = {"cc-plugin-agents-md", "cc-plugin-privacy", "cc-plugin-plugin-authoring"}
 # The flags every session runs with. sbx's own kit starts Claude Code with permissions
 # bypassed; these narrow it to four tools and nothing of the user's.
 CLAUDE_FLAGS = (
@@ -87,7 +88,7 @@ def main():
     check(len(lines) == 1 and "oauth configured" in lines[0],
           "sbx's anthropic secret is the OAuth login (no API key stored)")
 
-    created = run(["sbx", "env", "create", "--auto-approve", "--name", name,
+    created = run(["sbx", "env", "create", "--force", "--name", name,
                    "--env-arg", f"workspace={work}", ENV_FILE], timeout=900)
     log = created.stdout + created.stderr
     with open(os.path.join(root, "create.log"), "w") as f:
@@ -168,7 +169,8 @@ def main():
               and init.get("slash_commands") == [],
               "session has no MCP servers, skills or commands")
         plugins = {p.get("name") for p in init.get("plugins", [])}
-        check(plugins <= BUILT_IN_PLUGINS, f"session plugins {sorted(plugins)} are Claude Code's own")
+        check(plugins <= BUILT_IN_PLUGINS and all(p.get("path") == "builtin" for p in init.get("plugins", [])),
+              f"session plugins {sorted(plugins)} are Claude Code's own")
         text = result.get("result") or ""
         check(result.get("subtype") == "success" and f"smoke {stamp}" in text and "imports ok" in text,
               f"session read the workspace file and imported the packages (transcript {transcript})")

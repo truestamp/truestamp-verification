@@ -14,8 +14,8 @@ Claude Code signed in with a Claude subscription.
 
 | File | What it is |
 |---|---|
-| `agent-test.sbxenv.yaml` | The environment file: the built-in `claude` agent, the kit below, the session's directory as the only workspace, skills off, and `lockdown.py` run once the sandbox exists. |
-| `kits/agent-test/` | A mixin kit. It installs `cryptography`, `rfc8785` and `py-arkworks-bls12381` from hash-pinned wheels (`files/home/agent-test/requirements.txt`), and turns off Claude Code's updater, telemetry and error reports. |
+| `agent-test.sbxenv.yaml` | The environment file: Docker's `claude` workload kit pinned by digest, the kit below, the session's directory as the only workspace, skills off, and `lockdown.py` run once the sandbox exists. |
+| `kits/agent-test/` | A v3 mixin kit: the descriptor `agent-test.yaml` and its recipe `agent-test.dockerfile`. It installs `cryptography`, `rfc8785` and `py-arkworks-bls12381` from hash-pinned wheels (`requirements.txt`) at creation, and turns off Claude Code's updater, telemetry and error reports. |
 | `lockdown.py` | It denies the sandbox every host but `api.anthropic.com` and `platform.claude.com`, and asks the policy engine about every host again to check it did. |
 | `smoke.py` | The smoke test below. |
 | `judge.sbxenv.yaml` | The judge's environment file: the same sandbox, with the session's directory as the workspace and `agent-test/` mounted read-only beside it. |
@@ -58,15 +58,17 @@ A rerun is the same test in everything but the sessions themselves, so any diffe
 from the model:
 - the prompt, fixtures, broken versions, expected lines and judge are pinned by
   `agent-test/MANIFEST.sha256`;
-- the image, which brings Python and Claude Code, is pinned by digest in both environment
-  files;
+- the image, which brings Python and Claude Code, is the `claude` workload kit's, pinned by
+  tag and digest in both environment files' `kits:`;
 - the packages are pinned by hash;
 - each sandbox, a session's and a judge's, has 4 CPUs and 4 GB, the `cpus` and `memory`
   defaults of both environment files. The runner passes neither, and every recorded run
   used them.
 
-To move to a newer image, change its digest in both files, run `task agent-test-smoke`, and
-let the summary record the new versions.
+To move to a newer image, change the `docker.io/sbx/claude` tag and digest in both files
+(`docker buildx imagetools inspect docker.io/sbx/claude:TAG` gives the digest), run
+`task agent-test-smoke`, and let the summary record the new versions. A new Claude Code can
+bring new built-in plugins; the smoke test names the ones it accepts (`BUILT_IN_PLUGINS`).
 
 ## Before the first run
 
@@ -114,9 +116,15 @@ hold:
   it keeps. Your global policy and your other sandboxes are left as they are.
 - **What it keeps.** `platform.claude.com` stays open with the API because it serves the
   OAuth token endpoint, where the login is renewed if a session outlives its access token.
-- **The packages are installed at creation,** while the kit's PyPI hosts are still allowed.
+- **The kits are v3.** `sbx` 0.55 resolves `agent: claude` to Docker's v3 workload kit,
+  `docker.io/sbx/claude`, and composes v3 kits only with v3 ones. So the environment files
+  list that kit by digest, and `kits/agent-test` is a v3 mixin: a descriptor whose
+  capabilities are a network policy and an install hook, and a Dockerfile recipe that
+  `sbx` builds when it creates the sandbox.
+- **The packages are installed at creation,** by the kit's install hook. PyPI's two hosts
+  are allowed in the kit's install phase only, which `sbx` closes before the agent starts.
   The lockdown runs once creation ends, before any session starts. So the only traffic
-  before it is the install and the built-in kit's own `apt-get update`.
+  before it is the install and the `claude` kit's own `apt-get update`.
 - **`sbx`'s MCP gateway** (`mcp-gateway.docker.internal`) answers outside the policy engine.
   With no MCP server registered with `sbx` (`sbx mcp ls`), it serves nothing. A session also
   runs with `--strict-mcp-config` and no servers.
@@ -127,7 +135,11 @@ hold:
   leave the setting on, since the agent only signs and never gives out a key, and the
   lockdown lets nothing out but Anthropic's two hosts. A run whose prompt or fixtures are not
   this repository's own should turn it off first, which closes that too.
-- **The session's flags.** `sbx`'s built-in kit starts Claude Code with permissions
+- **The host's browser.** `sbx` gives every sandbox an `xdg-open` that asks the host to
+  open an `http` or `https` URL in its browser, outside the network policy; it returns no
+  page to the sandbox. Its only switch, `browser.enabled`, is global and on by default, and
+  a v2 sandbox on `sbx` 0.55 has it too. `sbx settings set browser.enabled false` closes it.
+- **The session's flags.** `sbx`'s `claude` kit starts Claude Code with permissions
   bypassed. A session is started by hand instead, with the flags `smoke.py` shows:
   - `--safe-mode`, `--disable-slash-commands` and `--setting-sources ''`, so nothing of
     yours loads;
@@ -173,7 +185,7 @@ for the session's.
 A session's `verify.py` is judged inside a sandbox, never on the host, under the Python and
 packages the session had. The harness runs on the host as always; only Python runs inside.
 
-    sbx env create --auto-approve --name ts-judge-NAME \
+    sbx env create --force --name ts-judge-NAME \
       --env-arg workspace=/abs/session/dir sandbox/judge.sbxenv.yaml
     export SBX_JUDGE_SANDBOX=ts-judge-NAME
     sandbox/sbx-python -c pass     # starts the sandbox before the parallel runs

@@ -1,0 +1,49 @@
+# syntax=docker/sandbox-kit:3
+# Copyright (c) 2026 Truestamp, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+# A mixin for Docker Sandboxes' built-in claude workload: what a session of the
+# agent-sufficiency test (SPEC.md 7.4) is promised, and nothing else. Its recipe is
+# agent-test.dockerfile beside it.
+#
+# - Python 3 with cryptography, rfc8785 and py_arkworks_bls12381, installed at creation from
+#   hash-pinned wheels (requirements.txt).
+# - Claude Code's updater, telemetry and error reports turned off (the recipe's ENV).
+#
+# The PyPI hosts below are allowed in the install phase only, so the install can run; sbx
+# closes that phase before the agent starts. The environment file beside this kit then
+# locks the sandbox down to the Anthropic API once it is created, before any session starts
+# (../../lockdown.py).
+
+schemaVersion: "3"
+kind: mixin
+displayName: "Truestamp agent-sufficiency test"
+description: "Python 3 with cryptography, rfc8785 and py_arkworks_bls12381 for the sessions of SPEC.md 7.4, with Claude Code's nonessential traffic turned off."
+sourceUrl: "https://github.com/truestamp/truestamp-verification"
+licenses: [Apache-2.0]
+version: "0.2.0"
+
+provides: ["com.truestamp/agent-test"]
+# The built-in claude workload, and the Python the pinned wheels are built for (cp314).
+requires:
+  - claude
+  - "python >= 3.14.0, < 3.15.0"
+
+capabilities:
+  - type: com.docker.sandbox/network-policy@1
+    config:
+      install:
+        allow:
+          - pypi.org:443
+          - files.pythonhosted.org:443
+
+  - type: com.docker.sandbox/lifecycle@1
+    config:
+      install:
+        - description: "Install cryptography, rfc8785 and py_arkworks_bls12381 from hash-pinned wheels"
+          user: "0"
+          command: |
+            set -eu
+            python3 -m pip install --break-system-packages --no-cache-dir --disable-pip-version-check \
+              --only-binary=:all: --require-hashes -r /opt/truestamp-agent-test/requirements.txt
+            python3 -c 'import cryptography, rfc8785, py_arkworks_bls12381; print("cryptography", cryptography.__version__, "rfc8785 and py_arkworks_bls12381 import")'

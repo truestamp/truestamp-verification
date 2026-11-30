@@ -64,7 +64,7 @@ def prompt_words(path):
 
 
 def create(env_file, name, workspace, log):
-    made = run(["sbx", "env", "create", "--auto-approve", "--name", name,
+    made = run(["sbx", "env", "create", "--force", "--name", name,
                 "--env-arg", f"workspace={workspace}", env_file])
     with open(log, "w") as f:
         f.write(made.stdout + made.stderr)
@@ -118,7 +118,9 @@ def main():
     summary["constructions"] = sorted(
         f for f in os.listdir(os.path.join(AGENT_TEST, "fixtures", "3-item-reference"))
         if f.startswith("constructions-"))
-    summary["template"] = re.search(r"^\s*template:\s*(\S+)", open(SESSION_ENV).read(), re.M).group(1)
+    # The image is the claude workload kit's, pinned by digest in the environment file's kits.
+    summary["template"] = re.search(r"^\s*-\s*(\S+@sha256:[0-9a-f]{64})\s*$", open(SESSION_ENV).read(),
+                                    re.M).group(1)
 
     # 1. The session's directory.
     work = tempfile.mkdtemp(prefix=f"truestamp-agent-test-{tag}-")

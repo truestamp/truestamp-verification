@@ -5,12 +5,12 @@
 # session's verify.py runs here, under the same Python and packages the session had, and
 # never on the host.
 #
-#   sbx env create --auto-approve --name ts-judge-NAME --env-arg workspace=/abs/session/dir \
+#   sbx env create --force --name ts-judge-NAME --env-arg workspace=/abs/session/dir \
 #     sandbox/judge.sbxenv.yaml
 #   SBX_JUDGE_SANDBOX=ts-judge-NAME elixir agent-test/check.exs /abs/session/dir/verify.py \
 #     --only FIXTURE --python sandbox/sbx-python
 #
-# It is agent-test.sbxenv.yaml's sandbox, with the same kit and the same lockdown, and one
+# It is agent-test.sbxenv.yaml's sandbox, with the same kits and the same lockdown, and one
 # more mount: agent-test/, read-only, at the same absolute path it has on the host. The
 # harness gives each run the absolute paths of its files under agent-test/ and the absolute
 # path of the session's verify.py, so both mounts must be at their host paths. No agent
@@ -39,13 +39,14 @@ additionalWorkspaces:
     readOnly: true
 
 kits:
+  # The agent: Docker's claude workload kit, pinned by digest, which `agent: claude` names.
+  # Its image brings the Python and the Claude Code the sessions have, so a later run gets
+  # the same ones: docker.io/sbx/claude's 2.1.332 tag as of 2026-11-30 (Python 3.14.10,
+  # Claude Code 2.1.332). sbx composes only v3 kits with it, so ./kits/agent-test is one too.
+  - docker.io/sbx/claude:2.1.332@sha256:86f06a685236bdc48ffbb141dba95de78ec44580d58bd5aaadcd884077a29701
   - ./kits/agent-test
 
 sandboxOptions:
-  # The sandbox's image, pinned by digest: it brings the Python and the Claude Code the
-  # sessions have, so a later run gets the same ones. docker/sandbox-templates's
-  # claude-code-docker tag as of 2026-09-24 (Python 3.14.4, Claude Code 2.1.280).
-  template: docker.io/docker/sandbox-templates:claude-code-docker@sha256:549730947ed8a43182547bb5628245fe6d6c089564dd73d2194e899f791d970f
   skills: "off"
   cpus: ${{ env.args.cpus }}
   memory: ${{ env.args.memory }}
