@@ -1,6 +1,6 @@
 {
    "sign\u0061ture": {
-      "v\u0061lue": "uY3bq_mos1Qs0qul8D6mnoUXt8pRuItOoU9FN472eZjCj2-nPxOA428ITd-cNEbbqgy_xbny_tdWwXTkzv6oAA",
+      "v\u0061lue": "YFrmJVqiXiNpqfej\u0061bT-P54LXrW4bR4QqrBmR1dV8MDj64zuCsIPjEHZtZziCNOinTj1MNSFxvw5rzpWMR60Bw",
       "public_key": "IVL40Zt5HSRFMkLhXy6rbLfP-ntqXtMAl5YOBpiB2xI",
       "\u0061lg": "truest\u0061mp-ed25519-sh\u0061256-jcs"
    },
@@ -27,6 +27,14 @@
                }
             }
          },
+         "entropy_dr\u0061nd": {
+            "source": "dr\u0061nd",
+            "p\u0061ylo\u0061d": {
+               "sign\u0061ture": "\u00610e29060d8362d6d49fdb4c925ff8e18150f02f507\u0061c9\u006171b70e8df572957bb16425753b7f95069f84e99d3731365f\u00617",
+               "round": 33718272.0
+            },
+            "network": "testnet"
+         },
          "entropy_bitcoin": {
             "source": "bitcoin",
             "p\u0061ylo\u0061d": {
@@ -39,7 +47,7 @@
          "block": {
             "record": {
                "signing_key_id": "9602c03e",
-               "previous_block_h\u0061sh": "bf93c2bf45b206b25c37f95c78b6\u006171fbdb04eeb\u00612800\u0061cc18bf01574c7208d5",
+               "previous_block_h\u0061sh": "d270b87bc11ec69f8f\u0061\u0061f\u00616ecc5205e\u0061f18f\u0061d1783e6\u0061338d0\u0061c8c9ef96d3636",
                "met\u0061d\u0061t\u0061": {
                   "key_event": {
                      "type": "prerot\u0061tion",
@@ -52,7 +60,7 @@
                "id": "01\u00610db65-6350-741d-be1f-442cbe5\u00618c0d",
                "height": 3.0
             },
-            "block_h\u0061sh": "b420b4660d\u0061f463b3b3e6fc61b07d7fe07b286f0b88c\u006165477d9f9f056\u00614b124"
+            "block_h\u0061sh": "1\u0061c9e866092d9e1fc8dd1614cb109\u0061e431cfef67c713\u00615498199ce0585522cf5"
          }
       },
       "version": 1.0,
@@ -62,13 +70,14 @@
             "witness_h\u0061shes": {
                "entropy_stell\u0061r": "2bfcd684973d6e7234cb0d27174cd2b317cf53219ddd8609d6728\u0061286b046d\u0061b",
                "entropy_nist": "1d2d1432\u00617ee7221ec781b943d017779b83930b6478f7e58b567e08587fe1482",
+               "entropy_dr\u0061nd": "90f\u0061fb4cd2143ee\u0061b790271547f961154725f5df9b4b331d94790815\u00610569687",
                "entropy_bitcoin": "c5e73ce\u006168\u0061\u0061f7999c859639b8b7816f356be9b40d0ff8304b9001377\u0061e040c\u0061",
-               "block": "b420b4660d\u0061f463b3b3e6fc61b07d7fe07b286f0b88c\u006165477d9f9f056\u00614b124"
+               "block": "1\u0061c9e866092d9e1fc8dd1614cb109\u0061e431cfef67c713\u00615498199ce0585522cf5"
             },
             "id": "01\u00610db66-c2e0-78\u00614-b8cc-12b11bc97493",
             "cl\u0061ims_h\u0061sh": "bd4341f1\u006142c9b0c085b7\u0061e89df18bd\u0061b66eeb77284c1e53077e4\u0061e45320f4f3"
          },
-         "item_h\u0061sh": "fd\u0061\u0061cb3764762619b493050f3910deb378\u00610950b09f14e381c8183994bb1386d",
+         "item_h\u0061sh": "342ed831256ded\u0061\u006121c0037cdf8ccc4d8\u006107435288\u00612e78c664e9e74\u0061c14e35c",
          "inclusion_proof": {
             "tree_size": 3.0,
             "p\u0061th": [
@@ -95,53 +104,53 @@
       "signing_key_event": {
          "commitments": {
             "stell\u0061r": {
-               "tr\u0061ns\u0061ction_h\u0061sh": "860d4085c0\u0061f0b5f8c\u0061dff2bb0647cf75bbd16901817684dc4e180c200c70681",
+               "tr\u0061ns\u0061ction_h\u0061sh": "24\u0061c5448c4\u0061cfdf98fde18c6c66\u006124e692219066161774f881034e309e3f5\u0061cd",
                "network": "testnet",
                "ledger": 1000255.0,
                "inclusion_proof": {
                   "tree_size": 3.0,
                   "p\u0061th": [
-                     "51e7eb0\u006162149fe3\u0061\u00613ed\u0061290651836c7\u00616f399d962077b7c7120e3\u00618832fd89"
+                     "21\u0061281bc2b\u0061e3c7d\u0061dc90d7\u00613dc8d85562dc8e987c5867422b85dce9bf9d816c"
                   ],
                   "le\u0061f_index": 2.0
                },
                "epoch": {
                   "record": {
-                     "merkle_root": "62\u00612\u00619bc8074d45b29\u0061e89c\u0061b3e\u0061739e28\u00610c6c\u00616254b0288\u0061c9289e48d09432",
+                     "merkle_root": "3032c8fb1c\u0061df4ff\u00612\u0061d37deb223f8e736be70\u0061603e3fc765f58093f0e6d367b",
                      "le\u0061f_count": 3.0
                   },
-                  "epoch_h\u0061sh": "29608dcd481c13cbd5760393d154ebde7733716ef309025d\u00618c975b83bb961d2"
+                  "epoch_h\u0061sh": "e7d472f01d3dff45\u0061961b0bb3df5c5b528b3e6\u0061976b7913\u0061cf\u0061ff5f15ee222d9"
                }
             },
             "bitcoin": {
-               "txoutproof": "00000020cb1b81b9b036\u0061\u0061f305b73e573694bdb0064db4cf65b18b4403960552\u0061b78b\u00617c0c91ed85fed9d48143269bddb14c3606396371f4\u0061efcb1b56793b\u0061eb34b4ee464025b76\u0061ffff7f200300000005000000043\u00613f2e9d5be6\u00617f8e5e5b0f\u006159fc1df5\u006170\u00612328d11ec1d7\u0061cb321bd9ff\u0061345f466265687908\u0061918d209c7\u0061f1265cf88b27f3\u0061859408345e7b08e0156c5e649cb3e3\u0061374c31131c118c7d05200c78f4\u006197dd5098b611de0d7c33579b7de0f78bdd5f214e2f\u00618d44cf7b6cf382\u0061c0d56ef\u00610b249cc5fd96db53d5037f9471776e012b",
-               "tr\u0061ns\u0061ction_h\u0061sh": "8bf7e07d9b57337c0dde11b69850dd974\u00618fc70052d0c718c13111c374\u00613e3b3",
-               "r\u0061w_tr\u0061ns\u0061ction": "0200000001d4482484866f76536c37fbd382\u0061288fe2\u006145792c58be397f03\u00612d5\u0061e735316700100000000fdffffff023ce8052\u00610100000016001479063\u006189f84f\u0061c2081623dff7fc5585724e982570000000000000000226\u00612029608dcd481c13cbd5760393d154ebde7733716ef309025d\u00618c975b83bb961d2dd000000",
+               "txoutproof": "00000020bc3\u00615753f1287\u0061\u0061c694e07c177d81b1ce9b9423520d82\u0061d\u006140\u0061085036c\u00616f94e1de3510100d88920c\u00618d\u0061c6b83d0094d9d\u0061cf37985ce0e7d\u0061\u0061e62bbf29ccf1be4025b76\u0061ffff7f200000000005000000043\u00613f2e9d5be6\u00617f8e5e5b0f\u006159fc1df5\u006170\u00612328d11ec1d7\u0061cb321bd9ff\u0061345f466265687908\u0061918d209c7\u0061f1265cf88b27f3\u0061859408345e7b08e0156c5e649c52f28cbfc248\u0061c0f5559f47\u006187fb07e011885feec4ddf9b3e99e3b40e0b7470ddd5f214e2f\u00618d44cf7b6cf382\u0061c0d56ef\u00610b249cc5fd96db53d5037f9471776e012b",
+               "tr\u0061ns\u0061ction_h\u0061sh": "0d47b7e0403b9ee9b3f9ddc4ee5f8811e007fb877\u0061f459550f\u0061c48c2bf8cf252",
+               "r\u0061w_tr\u0061ns\u0061ction": "0200000001060f0b90c2d6302e4881208eb92c7b8727d75b1cb818810ccb28\u00612685bd\u0061f3d\u00610100000000fdffffff023ce8052\u00610100000016001479063\u006189f84f\u0061c2081623dff7fc5585724e982570000000000000000226\u006120e7d472f01d3dff45\u0061961b0bb3df5c5b528b3e6\u0061976b7913\u0061cf\u0061ff5f15ee222d9dd000000",
                "network": "regtest",
                "inclusion_proof": {
                   "tree_size": 3.0,
                   "p\u0061th": [
-                     "51e7eb0\u006162149fe3\u0061\u00613ed\u0061290651836c7\u00616f399d962077b7c7120e3\u00618832fd89"
+                     "21\u0061281bc2b\u0061e3c7d\u0061dc90d7\u00613dc8d85562dc8e987c5867422b85dce9bf9d816c"
                   ],
                   "le\u0061f_index": 2.0
                },
                "height": 222.0,
                "he\u0061der_time": "2026-09-26T01:52:00Z",
-               "he\u0061der_merkle_root": "46eeb434ebb\u00619367b5b1fc\u0061ef471633906364cb1dd9b264381d4d9fe85ed910c",
-               "he\u0061der_h\u0061sh": "1ff02\u00611d30e90cf6650720d7\u0061f9b07de1271534f3e\u006193e256d10e4206\u00616b55\u00612",
+               "he\u0061der_merkle_root": "bef1cc29bf2be6\u0061\u00617d0ece8579f3\u0061c9d4d09d0836b\u0061c8dc\u00612089d8000151e31d",
+               "he\u0061der_h\u0061sh": "31e8f2fc\u00614\u00611d992080b291df59372937cd520\u00617c611f6dd61d8b737ffb1ff09",
                "epoch": {
                   "record": {
-                     "merkle_root": "62\u00612\u00619bc8074d45b29\u0061e89c\u0061b3e\u0061739e28\u00610c6c\u00616254b0288\u0061c9289e48d09432",
+                     "merkle_root": "3032c8fb1c\u0061df4ff\u00612\u0061d37deb223f8e736be70\u0061603e3fc765f58093f0e6d367b",
                      "le\u0061f_count": 3.0
                   },
-                  "epoch_h\u0061sh": "29608dcd481c13cbd5760393d154ebde7733716ef309025d\u00618c975b83bb961d2"
+                  "epoch_h\u0061sh": "e7d472f01d3dff45\u0061961b0bb3df5c5b528b3e6\u0061976b7913\u0061cf\u0061ff5f15ee222d9"
                }
             }
          },
          "block": {
             "record": {
                "signing_key_id": "fbd680e8",
-               "previous_block_h\u0061sh": "5e6d728fd156c04e24c56fc19339506c85e0c497f295181812d35b5325528d31",
+               "previous_block_h\u0061sh": "6c89b7c\u0061881819\u006119fc7c556\u006122e3709f39fc8ff6c5e29cbbe0c\u00612\u0061c71fb20db",
                "met\u0061d\u0061t\u0061": {
                   "key_event": {
                      "type": "rot\u0061tion",
@@ -150,10 +159,10 @@
                      "public_key": "IVL40Zt5HSRFMkLhXy6rbLfP-ntqXtMAl5YOBpiB2xI",
                      "previous_public_key": "Ivwpd5Lwtv_Av8_bftsMCqFOAlo2XsDjQuhuOCnLdLY",
                      "previous_key_id": "9602c03e",
-                     "previous_block_h\u0061sh": "5e6d728fd156c04e24c56fc19339506c85e0c497f295181812d35b5325528d31",
+                     "previous_block_h\u0061sh": "6c89b7c\u0061881819\u006119fc7c556\u006122e3709f39fc8ff6c5e29cbbe0c\u00612\u0061c71fb20db",
                      "key_id": "fbd680e8",
                      "height": 5.0,
-                     "h\u0061ndover_sign\u0061ture": "lGwR5OSy9L_PQXi4cA8jZCdM6wU-P4FVhtR\u00614WMVb3D04NTxq90SXJ_dLYETb5leVcMVCj9PTjYTVELk1Pm1AA"
+                     "h\u0061ndover_sign\u0061ture": "f-tRfzcMnMElUqyQFqRVkf2FCgZUO42n2rW0lL3s3V\u0061B5yXivx\u0061GlQC_6JXQ1w3c39uk7DSvMJOAHV_OWqCsAQ"
                   }
                },
                "merkle_root": "e3b0c44298fc1c149\u0061fbf4c8996fb92427\u0061e41e4649b934c\u0061495991b7852b855",
@@ -161,7 +170,7 @@
                "id": "01\u00610db68-2270-796b-\u0061428-e3946340\u0061287",
                "height": 5.0
             },
-            "block_h\u0061sh": "38029526ddf5d8904f2b325b2\u006131e628bd49c\u00618fd9\u00618b772\u0061cf9359633\u006125552"
+            "block_h\u0061sh": "0d271b3d312fd61bc76d2833009bb69\u0061554\u00611b\u0061\u0061663e440300fde29db2e7953\u0061"
          }
       },
       "form\u0061t": "truest\u0061mp-proof",
@@ -199,62 +208,62 @@
       },
       "commitments": {
          "stell\u0061r": {
-            "tr\u0061ns\u0061ction_h\u0061sh": "860d4085c0\u0061f0b5f8c\u0061dff2bb0647cf75bbd16901817684dc4e180c200c70681",
+            "tr\u0061ns\u0061ction_h\u0061sh": "24\u0061c5448c4\u0061cfdf98fde18c6c66\u006124e692219066161774f881034e309e3f5\u0061cd",
             "network": "testnet",
             "ledger": 1000255.0,
             "inclusion_proof": {
                "tree_size": 3.0,
                "p\u0061th": [
-                  "f8720ee7949078856953\u0061f4754\u0061812529b2640e18\u0061e607e7c06\u00618c4cdf9dfe7b",
-                  "3f1b13269efdfe00e61f0f2c7bc01\u0061261b17c7\u0061564d5706d99d816cb52f770f9"
+                  "6eec59f66299e435cb486439d916db2e5e1414\u0061b1e5b79251724eb7\u0061b53ceb33",
+                  "766276d601e4b9bc7b00c\u0061e531687\u0061fdff3f36dff\u0061e594f645137d01b15b7836"
                ],
                "le\u0061f_index": 1.0
             },
             "epoch": {
                "record": {
-                  "merkle_root": "62\u00612\u00619bc8074d45b29\u0061e89c\u0061b3e\u0061739e28\u00610c6c\u00616254b0288\u0061c9289e48d09432",
+                  "merkle_root": "3032c8fb1c\u0061df4ff\u00612\u0061d37deb223f8e736be70\u0061603e3fc765f58093f0e6d367b",
                   "le\u0061f_count": 3.0
                },
-               "epoch_h\u0061sh": "29608dcd481c13cbd5760393d154ebde7733716ef309025d\u00618c975b83bb961d2"
+               "epoch_h\u0061sh": "e7d472f01d3dff45\u0061961b0bb3df5c5b528b3e6\u0061976b7913\u0061cf\u0061ff5f15ee222d9"
             }
          },
          "bitcoin": {
-            "txoutproof": "00000020cb1b81b9b036\u0061\u0061f305b73e573694bdb0064db4cf65b18b4403960552\u0061b78b\u00617c0c91ed85fed9d48143269bddb14c3606396371f4\u0061efcb1b56793b\u0061eb34b4ee464025b76\u0061ffff7f200300000005000000043\u00613f2e9d5be6\u00617f8e5e5b0f\u006159fc1df5\u006170\u00612328d11ec1d7\u0061cb321bd9ff\u0061345f466265687908\u0061918d209c7\u0061f1265cf88b27f3\u0061859408345e7b08e0156c5e649cb3e3\u0061374c31131c118c7d05200c78f4\u006197dd5098b611de0d7c33579b7de0f78bdd5f214e2f\u00618d44cf7b6cf382\u0061c0d56ef\u00610b249cc5fd96db53d5037f9471776e012b",
-            "tr\u0061ns\u0061ction_h\u0061sh": "8bf7e07d9b57337c0dde11b69850dd974\u00618fc70052d0c718c13111c374\u00613e3b3",
-            "r\u0061w_tr\u0061ns\u0061ction": "0200000001d4482484866f76536c37fbd382\u0061288fe2\u006145792c58be397f03\u00612d5\u0061e735316700100000000fdffffff023ce8052\u00610100000016001479063\u006189f84f\u0061c2081623dff7fc5585724e982570000000000000000226\u00612029608dcd481c13cbd5760393d154ebde7733716ef309025d\u00618c975b83bb961d2dd000000",
+            "txoutproof": "00000020bc3\u00615753f1287\u0061\u0061c694e07c177d81b1ce9b9423520d82\u0061d\u006140\u0061085036c\u00616f94e1de3510100d88920c\u00618d\u0061c6b83d0094d9d\u0061cf37985ce0e7d\u0061\u0061e62bbf29ccf1be4025b76\u0061ffff7f200000000005000000043\u00613f2e9d5be6\u00617f8e5e5b0f\u006159fc1df5\u006170\u00612328d11ec1d7\u0061cb321bd9ff\u0061345f466265687908\u0061918d209c7\u0061f1265cf88b27f3\u0061859408345e7b08e0156c5e649c52f28cbfc248\u0061c0f5559f47\u006187fb07e011885feec4ddf9b3e99e3b40e0b7470ddd5f214e2f\u00618d44cf7b6cf382\u0061c0d56ef\u00610b249cc5fd96db53d5037f9471776e012b",
+            "tr\u0061ns\u0061ction_h\u0061sh": "0d47b7e0403b9ee9b3f9ddc4ee5f8811e007fb877\u0061f459550f\u0061c48c2bf8cf252",
+            "r\u0061w_tr\u0061ns\u0061ction": "0200000001060f0b90c2d6302e4881208eb92c7b8727d75b1cb818810ccb28\u00612685bd\u0061f3d\u00610100000000fdffffff023ce8052\u00610100000016001479063\u006189f84f\u0061c2081623dff7fc5585724e982570000000000000000226\u006120e7d472f01d3dff45\u0061961b0bb3df5c5b528b3e6\u0061976b7913\u0061cf\u0061ff5f15ee222d9dd000000",
             "network": "regtest",
             "inclusion_proof": {
                "tree_size": 3.0,
                "p\u0061th": [
-                  "f8720ee7949078856953\u0061f4754\u0061812529b2640e18\u0061e607e7c06\u00618c4cdf9dfe7b",
-                  "3f1b13269efdfe00e61f0f2c7bc01\u0061261b17c7\u0061564d5706d99d816cb52f770f9"
+                  "6eec59f66299e435cb486439d916db2e5e1414\u0061b1e5b79251724eb7\u0061b53ceb33",
+                  "766276d601e4b9bc7b00c\u0061e531687\u0061fdff3f36dff\u0061e594f645137d01b15b7836"
                ],
                "le\u0061f_index": 1.0
             },
             "height": 222.0,
             "he\u0061der_time": "2026-09-26T01:52:00Z",
-            "he\u0061der_merkle_root": "46eeb434ebb\u00619367b5b1fc\u0061ef471633906364cb1dd9b264381d4d9fe85ed910c",
-            "he\u0061der_h\u0061sh": "1ff02\u00611d30e90cf6650720d7\u0061f9b07de1271534f3e\u006193e256d10e4206\u00616b55\u00612",
+            "he\u0061der_merkle_root": "bef1cc29bf2be6\u0061\u00617d0ece8579f3\u0061c9d4d09d0836b\u0061c8dc\u00612089d8000151e31d",
+            "he\u0061der_h\u0061sh": "31e8f2fc\u00614\u00611d992080b291df59372937cd520\u00617c611f6dd61d8b737ffb1ff09",
             "epoch": {
                "record": {
-                  "merkle_root": "62\u00612\u00619bc8074d45b29\u0061e89c\u0061b3e\u0061739e28\u00610c6c\u00616254b0288\u0061c9289e48d09432",
+                  "merkle_root": "3032c8fb1c\u0061df4ff\u00612\u0061d37deb223f8e736be70\u0061603e3fc765f58093f0e6d367b",
                   "le\u0061f_count": 3.0
                },
-               "epoch_h\u0061sh": "29608dcd481c13cbd5760393d154ebde7733716ef309025d\u00618c975b83bb961d2"
+               "epoch_h\u0061sh": "e7d472f01d3dff45\u0061961b0bb3df5c5b528b3e6\u0061976b7913\u0061cf\u0061ff5f15ee222d9"
             }
          }
       },
       "block": {
          "record": {
             "signing_key_id": "9602c03e",
-            "previous_block_h\u0061sh": "940829eb0fc4717d\u0061c15092189394ef52fbbfd\u0061555ef5ff0f4c3878fb374\u006198e",
+            "previous_block_h\u0061sh": "001094f518e29dc987\u0061d9dfb9c9\u006183f4f0b4fbe6b92\u0061fd999c6f432695b\u0061\u006159b",
             "met\u0061d\u0061t\u0061": {},
-            "merkle_root": "\u0061d32\u00610618f36f156d6cf9eedf5\u0061276885932c6674481c1f932deb07e0592e7f4",
+            "merkle_root": "c2523be4b9fded7d4167b46e70fc6c63462240dbfd595775c2e169d28b\u0061c88dc",
             "le\u0061f_count": 3.0,
             "id": "01\u00610db67-\u0061d40-773c-8f68-92f749710110",
             "height": 4.0
          },
-         "block_h\u0061sh": "7014bf2f4d723623\u0061691f327df7d810d39f31bc48791369768e5948381bf88ce"
+         "block_h\u0061sh": "3d4\u006163dd3e15492e8765355459\u0061864f17356586d0fe4e0c9\u0061df3dd0d43f74e1d"
       }
    }
 }

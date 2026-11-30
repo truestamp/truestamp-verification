@@ -38,6 +38,7 @@ defmodule Generator.AgentTest.Mutants do
     Bytes,
     Case,
     Chain,
+    Drand,
     Ed25519,
     Edit,
     Keys,
@@ -83,6 +84,7 @@ defmodule Generator.AgentTest.Mutants do
       stellar(base),
       payloads(base),
       chain_order(base),
+      drand(base),
       signatures(base),
       [
         uppercase(base),
@@ -186,7 +188,7 @@ defmodule Generator.AgentTest.Mutants do
   end
 
   defp model do
-    key = {__MODULE__, :model, Chain.drand?()}
+    key = {__MODULE__, :model}
 
     case Process.get(key) do
       nil ->
@@ -202,7 +204,18 @@ defmodule Generator.AgentTest.Mutants do
   defp epochs, do: for({_name, chain} <- model().chains, epoch <- chain.epochs, do: epoch)
 
   @doc """
-  The replay of `proof`'s world: every read a verifier makes online for it (Generator.Replay),
+  The reads a verifier of the signature method of SPEC.md 6.5, a session's method, makes online
+  for `proof` under the pins every sound proof passes POLICY under (Generator.Replay.reads/2):
+  every one but a drand round, which only the read method reads.
+  """
+  def reads(proof) do
+    for {kind, _parameters} = read <- Replay.reads(proof, Case.pins()),
+        kind != "drand_round",
+        do: read
+  end
+
+  @doc """
+  The replay of `proof`'s world: every read a verifier makes online for it (reads/1),
   answered by the model's sources, but that a Stellar transaction's memo is the epoch hash its
   entries in `proof` carry, and a best-chain block at the height of a Bitcoin entry has that
   entry's header hash and transaction count.
@@ -211,7 +224,7 @@ defmodule Generator.AgentTest.Mutants do
     world = World.new(model())
 
     proof
-    |> Replay.reads(Case.pins())
+    |> reads()
     |> Enum.map(fn {kind, parameters} ->
       answer = agreeing(kind, parameters, World.answer(world, kind, parameters), proof)
       Replay.record(kind, parameters, answer)
@@ -385,7 +398,7 @@ defmodule Generator.AgentTest.Mutants do
       %{"leaf_index" => index, "tree_size" => size, "path" => path} = Pointer.get(base.proof, q)
 
       side =
-        case other_side(index, size) do
+        case other_side(base.proof, {q, leaf}, index, size) do
           nil -> []
           i -> [side(base, q, leaf, i)]
         end
@@ -437,22 +450,16 @@ defmodule Generator.AgentTest.Mutants do
 
   # The mutant `flaw` whose walk q carries leaf_index `index` and starts at the place `at`,
   # with the path to the root of a tree that holds q's leaf there, and the values that depend
-  # on that root made to agree. The walks that must reach the same root, those into /block's
-  # record for a subject or an observation, and those of the entries that share q's
-  # transaction for an entry, keep their index unless its place in the tree holds or lies
-  # under `at`, and then take the first index in range whose place is free; the nodes of
-  # every place no leaf decides are those of the base tree where it has one.
-  defp rebuilt(base, flaw, {q, leaf}, index, at) do
+  # on that root made to agree, and, given `q_size`, that tree_size at q. The walks that must
+  # reach the same root, those into /block's record for a subject or an observation, and those
+  # of the entries that share q's transaction for an entry, keep their index unless its place
+  # in the tree holds or lies under `at`, and then take the first index in range whose place
+  # is free; the nodes of every place no leaf decides are those of the base tree where it has
+  # one.
+  defp rebuilt(base, flaw, {q, leaf}, index, at, q_size \\ nil) do
     proof = base.proof
-    size = Pointer.get(proof, q <> "/tree_size")
-
-    together =
-      for {other, walk_leaf} <- inclusion_proofs(proof),
-          together?(proof, q, other),
-          do: {other, walk_leaf}
-
-    known = Enum.reduce(together, %{}, &genuine(proof, &1, &2))
-    moved = place(proof, [{q, index, leaf_hex(proof, leaf), at}], together -- [{q, leaf}], size)
+    moved = placed(proof, {q, leaf}, index, at) || raise ArgumentError, "#{flaw}: no tree fits"
+    known = Enum.reduce(walks_together(proof, q), %{}, &genuine(proof, &1, &2))
     leaves = Map.new(moved, fn {_walk, _i, hex, place} -> {place, Bytes.unhex(hex)} end)
     node = &tree_node(&1, leaves, known)
     root = Bytes.hex(node.([]))
@@ -463,6 +470,8 @@ defmodule Generator.AgentTest.Mutants do
         |> Edit.put(walk <> "/leaf_index", i)
         |> Edit.put(walk <> "/path", path_at(place, node))
       end)
+
+    mutated = if q_size, do: Edit.put(mutated, q <> "/tree_size", q_size), else: mutated
 
     codes = ["derivation_mismatch"]
 
@@ -505,34 +514,43 @@ defmodule Generator.AgentTest.Mutants do
   defp leaf_hex(proof, {kind, preimage}),
     do: Bytes.hex(Registry.record_hash(kind, Pointer.get(proof, preimage)))
 
-  # `{walk, index, leaf, place}` for the walk `first` names and each other walk: the others
-  # keep their index where its place is free of every place taken so far, or take the first
-  # index in range whose place is.
-  defp place(proof, first, others, size) do
-    start = Enum.map(first, fn {_q, _i, _hex, at} -> at end)
+  # The walks that must reach the root the walk of `q` reaches, q's among them.
+  defp walks_together(proof, q) do
+    for {other, walk_leaf} <- inclusion_proofs(proof),
+        together?(proof, q, other),
+        do: {other, walk_leaf}
+  end
+
+  # `{walk, index, leaf, place}` for the walk of q, at leaf_index `index` and the place `at`,
+  # and each other walk to its root: the others keep their index where its place is free of
+  # every place taken so far, or take the first index in range whose place is. nil when one of
+  # them finds no index in range whose place is free.
+  defp placed(proof, {q, leaf}, index, at) do
+    size = Pointer.get(proof, q <> "/tree_size")
+    others = walks_together(proof, q) -- [{q, leaf}]
     index_of = &Pointer.get(proof, elem(&1, 0) <> "/leaf_index")
 
     # The walks whose place is free first, so a walk moves only for want of a place.
-    others =
-      Enum.sort_by(others, fn walk ->
-        Enum.any?(start, &nested?(&1, position(index_of.(walk), size)))
-      end)
+    others = Enum.sort_by(others, &nested?(at, position(index_of.(&1), size)))
 
-    {placed, _taken} =
-      Enum.map_reduce(others, start, fn
-        {walk, leaf}, taken ->
-          index = Pointer.get(proof, walk <> "/leaf_index")
+    others
+    |> Enum.reduce_while([{q, index, leaf_hex(proof, leaf), at}], fn {walk, walk_leaf}, acc ->
+      taken = for {_walk, _i, _hex, place} <- acc, do: place
 
-          i =
-            Enum.find([index | Enum.to_list(0..(size - 1)//1)], fn i ->
-              Enum.all?(taken, &(not nested?(&1, position(i, size))))
-            end) || raise ArgumentError, "no index in range leaves #{walk} a place of its own"
-
-          {{walk, i, leaf_hex(proof, leaf), position(i, size)}, [position(i, size) | taken]}
-      end)
-
-    first ++ placed
+      case free_index(
+             [index_of.({walk, walk_leaf}) | Enum.to_list(0..(size - 1)//1)],
+             taken,
+             size
+           ) do
+        nil -> {:halt, nil}
+        i -> {:cont, acc ++ [{walk, i, leaf_hex(proof, walk_leaf), position(i, size)}]}
+      end
+    end)
   end
+
+  # The first of `indexes` whose place in a tree of `size` is free of every place `taken`.
+  defp free_index(indexes, taken, size),
+    do: Enum.find(indexes, fn i -> Enum.all?(taken, &(not nested?(&1, position(i, size)))) end)
 
   defp nested?(a, b), do: Enum.take(a, length(b)) == b or Enum.take(b, length(a)) == a
 
@@ -620,10 +638,13 @@ defmodule Generator.AgentTest.Mutants do
   defp left?(i, size), do: (i &&& 1) == 1 or i == size - 1
 
   # The index in range nearest the flipped one whose first step is on the other side of
-  # `index`'s, or nil when the tree has none.
-  defp other_side(index, size) do
+  # `index`'s, and whose walk with that step on the other side leaves each other walk of
+  # `{q, leaf}`'s root a place in the tree (placed/4), or nil when the tree has none.
+  defp other_side(proof, {q, leaf}, index, size) do
     Enum.find([bxor(index, 1) | Enum.to_list(0..(size - 1)//1)], fn i ->
-      i != index and i < size and left?(i, size) != left?(index, size)
+      i != index and i < size and left?(i, size) != left?(index, size) and
+        (flipped(i, size) == position(index, size) or
+           placed(proof, {q, leaf}, i, flipped(i, size)) != nil)
     end)
   end
 
@@ -631,13 +652,22 @@ defmodule Generator.AgentTest.Mutants do
   defp shift_even(f, s), do: {f, s}
 
   # For each inclusion proof, another tree_size whose walk reaches the same root
-  # (Generator.Edit.resize/4), so only tree_size = leaf_count fails.
+  # (Generator.Edit.resize/4); or, where no other size does and the leaf is not the tree's
+  # last, the tree_size one larger, with the path the walk from its index in a tree of that
+  # size uses and the root it reaches (rebuilt/6). So only tree_size = leaf_count fails.
   defp tree_sizes(base) do
-    for {q, leaf} <- inclusion_proofs(base.proof),
-        do:
-          signed(base, "tree_size#{slug(q)}", Edit.resize(base.proof, q, leaf), [
-            "derivation_mismatch"
-          ])
+    for {q, leaf} <- inclusion_proofs(base.proof) do
+      flaw = "tree_size#{slug(q)}"
+
+      case Edit.resized(base.proof, q, leaf) do
+        nil ->
+          %{"leaf_index" => index, "tree_size" => size} = Pointer.get(base.proof, q)
+          rebuilt(base, flaw, {q, leaf}, index, position(index, size + 1), size + 1)
+
+        inclusion ->
+          signed(base, flaw, Edit.put(base.proof, q, inclusion), ["derivation_mismatch"])
+      end
+    end
   end
 
   # The graft (SPEC.md 10.3): a forged item, its claims' hash of the length its hash_type
@@ -1017,9 +1047,11 @@ defmodule Generator.AgentTest.Mutants do
   # ---------------------------------------------------------------------------------------
   # Entropy: the payload a read returns, and the chain order
 
+  # A drand object has none: a session's verifier, of the signature method, reads no round.
   defp payloads(base) do
     for pointer <- Replay.entropy_pointers(base.proof),
         %{"source" => source, "payload" => payload} = Pointer.get(base.proof, pointer),
+        source != "drand",
         {field, change} <- payload_changes(source) do
       read = entropy_read(source, payload)
 
@@ -1100,6 +1132,38 @@ defmodule Generator.AgentTest.Mutants do
 
   defp rehashed(proof, "/observations/" <> rest),
     do: Edit.reobservation(proof, rest |> String.split("/") |> hd())
+
+  # ---------------------------------------------------------------------------------------
+  # drand signatures
+
+  # The refusals of DrandVerify (SPEC.md 6.5) a drand mutant carries, by the kind each names
+  # (Generator.Drand.refusals/0): a flipped bit, and one for each step the text's `drand` row
+  # decides alone, the compression and infinity flags, x below p, a square root, the sign
+  # flag, the subgroup and the pairing check, under the round after the signature's own.
+  @drand_refusals ~w(flipped_bit compression_cleared infinity_with_x x_plus_p no_square_root
+                     sign_flipped torsion round_plus_one)
+
+  @doc "The refusals of DrandVerify that the drand mutants carry, by their ids."
+  def drand_refusals, do: @drand_refusals
+
+  # For each drand entropy object, a round and signature that fail DrandVerify in place of its
+  # own, with the hashes above the object made to agree: only its `drand` row fails.
+  defp drand(base) do
+    for pointer <- Replay.entropy_pointers(base.proof),
+        Pointer.get(base.proof, pointer <> "/source") == "drand",
+        id <- @drand_refusals do
+      refusal = Drand.refusal(id)
+
+      moved =
+        base.proof
+        |> Edit.put(pointer <> "/payload/round", refusal.round)
+        |> Edit.put(pointer <> "/payload/signature", refusal.signature)
+
+      mutant(base, "drand_#{id}#{slug(pointer)}", rehashed(moved, pointer), [
+        "drand_signature_invalid"
+      ])
+    end
+  end
 
   # ---------------------------------------------------------------------------------------
   # Signatures

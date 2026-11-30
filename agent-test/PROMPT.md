@@ -11,14 +11,18 @@ about Truestamp is available to you, and you have no network.
 `keyring.json` is Truestamp's keyring. `replay.json` holds the chain and source responses:
 it answers each read your verifier makes of a chain or a source, in place of the network. It
 holds every read the text needs for these proofs, and may hold others, so a read it does not
-hold is one the text does not need. Your verifier's environment is `test`, and its pinned
-networks are Stellar `testnet` and Bitcoin `regtest`, for commitments and for entropy alike.
+hold is one the text does not need. Your verifier's environment is `test`. Its pinned
+networks are Stellar `testnet` and Bitcoin `regtest`, for commitments and for entropy alike,
+and drand `testnet`, for entropy, whose chain has genesis_time 1689232296, period 3 and this
+public key, in hex:
+
+b15b65b46fb29104f6a4b5d1e11a8da6344463973d423661bb0804846a0ecd1ef93c25057f1c0baab2ac53e56c662b66072f6d84ee791a3382bfb055afab1e6a375538d8ffc451104ac971d2dc9b168e2d3246b0be2015969cbaac298f6502da
 
 Write `verify.py`, which runs as `python3 verify.py <proof> <keyring> <replay>
 [<constructions>]`, where `<constructions>` is the text's file for a proof whose
-`constructions` is a URL. It may use Python 3 with `cryptography` and `rfc8785`, and it
-reads nothing but its arguments. It prints these lines, each once, in any order, and
-exits 0:
+`constructions` is a URL. It may use Python 3 with `cryptography`, `rfc8785` and
+`py_arkworks_bls12381`, and it reads nothing but its arguments. It prints these lines, each
+once, in any order, and exits 0:
 
 - `<pointer> <value>` for each member of the proof whose value a row of the text computes
   from other values of the proof: each hash the text defines, a record hash or a Bitcoin
@@ -42,6 +46,9 @@ exits 0:
 - `digest <hex>`: the 32 bytes the proof's signature signs, in lowercase hex.
 - `<pointer> valid` or `<pointer> invalid` for each Ed25519 signature: `/signature/value`
   for the proof's own, and the pointer of each `handover_signature`.
+- `<pointer> valid` or `<pointer> invalid` for each drand `signature`, by the text's `drand`
+  row under your pinned drand chain, such as
+  `/proof/witnesses/entropy_drand/payload/signature`.
 - `keyring match` or `keyring no-match`: whether the proof's `signature.public_key` is a
   key in the keyring.
 - `environment <value>`: the proof's `environment` member, or `prod` when it has none.

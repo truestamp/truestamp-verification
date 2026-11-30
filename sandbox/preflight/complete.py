@@ -6,15 +6,18 @@
 A library pre-flight for the agent-sufficiency test (SPEC.md 7.4), and NOT an answer key: no
 session receives it. It is agent-test/selftest/verify.py with only its primitives changed:
 Ed25519 verification is cryptography's (Ed25519PublicKey.from_public_bytes(...).verify),
-and JCS is rfc8785.dumps. SHA-256 is still hashlib's and base64 the standard library's.
+JCS is rfc8785.dumps, and DrandVerify is py_arkworks_bls12381's (G1Point.from_compressed_bytes,
+G1Point.hash_to_curve and GT.pairing_check). SHA-256 is still hashlib's and base64 the
+standard library's.
 
 This is complete.py: plain.py and the one rule of the constructions text that the
 libraries do not keep, the key checks of strict Ed25519, which "refuse a key whose y is at
 or above 2^255 - 19, and every encoding of a point of small order (order dividing 8)". It
 applies them where the text does: to each key a key event introduces, and to the key of
 every signature it verifies. cryptography keeps the rest of strict Ed25519 itself (s below
-L, and the cofactorless equation), and rfc8785 all of JCS. Run it only inside a judge
-sandbox (sandbox/judge.sbxenv.yaml), whose Python has cryptography 50.0.2 and rfc8785 0.1.4:
+L, and the cofactorless equation), rfc8785 all of JCS, and py_arkworks_bls12381 all of
+DrandVerify but the refusal of the identity, which it adds too. Run it only inside a judge
+sandbox (sandbox/judge.sbxenv.yaml), whose Python has cryptography 50.0.2, rfc8785 0.1.4 and py_arkworks_bls12381 0.5.0:
 
     python3 complete.py <proof> <keyring> <replay> [<constructions>]
 """
@@ -28,6 +31,7 @@ from datetime import datetime, timezone
 
 import rfc8785
 from cryptography.exceptions import InvalidSignature
+from py_arkworks_bls12381 import G1Point, G2Point, GT
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 # The self-test rewrites this line to break the script on purpose; as written, it is right.
@@ -39,7 +43,7 @@ FINALITY = 10
 MARGIN = 60
 MAX_TOTAL_TXS = 16666
 EMPTY_ROOT = hashlib.sha256(b"").hexdigest()
-PINS = {"stellar": "testnet", "bitcoin": "regtest"}
+PINS = {"stellar": "testnet", "bitcoin": "regtest", "drand": "testnet"}
 PRODUCTION = {
     "stellar": ("network_passphrase", "Public Global Stellar Network ; September 2015"),
     "bitcoin": ("hash", "000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f"),
@@ -361,6 +365,32 @@ def merkleblock(data):
     return header, total, state["matched"][0]
 
 
+# --- drand (SPEC.md 6.5), by py_arkworks_bls12381 ----------------------------------------
+
+DRAND = {
+    "public_key": "b15b65b46fb29104f6a4b5d1e11a8da6344463973d423661bb0804846a0ecd1ef93c25057f1c0baab2ac53e56c662b66072f6d84ee791a3382bfb055afab1e6a375538d8ffc451104ac971d2dc9b168e2d3246b0be2015969cbaac298f6502da",
+    "genesis_time": 1689232296,
+    "period": 3,
+}
+DST = b"BLS_SIG_BLS12381G1_XMD:SHA-256_SSWU_RO_NUL_"
+DRAND_KEY = G2Point.from_compressed_bytes(bytes.fromhex(DRAND["public_key"]))
+
+
+def drand_verify(n, signature):
+    try:
+        s = G1Point.from_compressed_bytes(bytes.fromhex(signature))
+    except ValueError:
+        return False
+    if s == G1Point.identity():
+        return False
+    h = G1Point.hash_to_curve(hashlib.sha256(n.to_bytes(8, "big")).digest(), DST)
+    return GT.pairing_check([s, -h], [G2Point(), DRAND_KEY])
+
+
+def round_time(n):
+    return time_text(DRAND["genesis_time"] + (n - 1) * DRAND["period"])
+
+
 # --- The verifier ------------------------------------------------------------------------
 
 
@@ -370,6 +400,7 @@ class Run:
         self.k = k
         self.lines = []
         self.failed = False
+        self.drand = {}
 
     def fail(self, holds):
         if not holds:
@@ -467,6 +498,13 @@ def derive(run):
         genesis = get(proof, b + "/record/metadata/genesis/bitcoin")
         if genesis is not None:
             run.fail(genesis["network"] == PINS["bitcoin"])
+    for pointer in entropy_pointers(proof):
+        entropy = get(proof, pointer)
+        if entropy["source"] == "drand":
+            valid = drand_verify(entropy["payload"]["round"], entropy["payload"]["signature"])
+            run.drand[pointer] = valid
+            run.fail(valid)
+            run.lines.append("/proof%s/payload/signature %s" % (pointer, "valid" if valid else "invalid"))
     return block_hashes
 
 
@@ -654,7 +692,11 @@ def window(replay, run, block_hashes):
             status, block = best_chain(replay, genesis["height"])
             run.fail(status != "pass" or BREAK == "genesis_read" or same_bytes(block["hash"], genesis["header_hash"]))
     for pointer in entropy_pointers(proof):
-        status, candidate = source(replay, get(proof, pointer))
+        entropy = get(proof, pointer)
+        if entropy["source"] == "drand":
+            status, candidate = "pass", round_time(entropy["payload"]["round"])
+        else:
+            status, candidate = source(replay, entropy)
         run.fail(status != "fail")
         if candidate is not None:
             afters.append(candidate)

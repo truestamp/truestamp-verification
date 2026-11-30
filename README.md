@@ -168,7 +168,8 @@ The test of `SPEC.md` section 7.4 needs agent sessions, so `task check` runs onl
 harness's self-test. Section 7.4 gives the procedure: two fresh sessions for each fixture
 under `agent-test/fixtures/`, each in an empty directory that holds only
 `agent-test/PROMPT.md` and the fixture's files, with no network, no Truestamp source, no
-project instructions, memory or skills, and Python 3 with `cryptography` and `rfc8785`.
+project instructions, memory or skills, and Python 3 with `cryptography`, `rfc8785` and
+`py_arkworks_bls12381`.
 A session must not be able to read this repository or any Truestamp source: this
 repository holds the expected lines and a script that passes. A directory made with
 `mktemp -d` is outside every checkout, but that is not enough on its own when the agent can
@@ -179,7 +180,7 @@ the fixture `1-item`, `P` is the Python the sessions have and `S` one session's 
 
     P=$(mktemp -d)
     python3 -m venv "$P"
-    "$P"/bin/pip install cryptography rfc8785
+    "$P"/bin/pip install cryptography rfc8785 py-arkworks-bls12381
     S=$(mktemp -d)
     cp agent-test/PROMPT.md agent-test/fixtures/1-item/* "$S"/
 

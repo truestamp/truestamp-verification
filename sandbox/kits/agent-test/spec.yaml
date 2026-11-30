@@ -4,7 +4,8 @@
 # A mixin for Docker Sandboxes' built-in claude agent: what a session of the
 # agent-sufficiency test (SPEC.md 7.4) is promised, and nothing else.
 #
-# - Python 3 with cryptography and rfc8785, installed at creation from hash-pinned wheels.
+# - Python 3 with cryptography, rfc8785 and py_arkworks_bls12381, installed at creation from
+#   hash-pinned wheels.
 # - Claude Code's updater, telemetry and error reports turned off.
 #
 # The PyPI hosts below are allowed only so the install can run. The environment file beside
@@ -16,7 +17,7 @@ kind: mixin
 name: truestamp-agent-test
 version: "0.1.0"
 displayName: "Truestamp agent-sufficiency test"
-description: "Python 3 with cryptography and rfc8785 for the sessions of SPEC.md 7.4, with Claude Code's nonessential traffic turned off."
+description: "Python 3 with cryptography, rfc8785 and py_arkworks_bls12381 for the sessions of SPEC.md 7.4, with Claude Code's nonessential traffic turned off."
 sourceURL: "https://github.com/truestamp/truestamp-verification"
 licenses: [Apache-2.0]
 
@@ -39,10 +40,10 @@ environment:
 
 setup:
   install:
-    - description: "Install cryptography and rfc8785 from hash-pinned wheels"
+    - description: "Install cryptography, rfc8785 and py_arkworks_bls12381 from hash-pinned wheels"
       user: "0"
       command: |
         set -eu
         python3 -m pip install --break-system-packages --no-cache-dir --only-binary=:all: \
           --require-hashes -r /home/agent/agent-test/requirements.txt
-        python3 -c 'import cryptography, rfc8785; print("cryptography", cryptography.__version__, "and rfc8785 import")'
+        python3 -c 'import cryptography, rfc8785, py_arkworks_bls12381; print("cryptography", cryptography.__version__, "rfc8785 and py_arkworks_bls12381 import")'

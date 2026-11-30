@@ -59,9 +59,6 @@ defmodule Generator.Chain do
   one can make a drand signature; drand's round times are those of the real chain, one every 3
   seconds.
 
-  build(drand: false) builds the same chains with no drand observation, D0 nowhere: the
-  model of the agent-sufficiency test, whose sessions do not yet check drand (SPEC.md 7.4).
-
   Leaves are sorted by key, byte-wise, as Truestamp sorts them: a block's by the id of each
   item or observation, an epoch's by block id. Ids are UUIDv7, with the time of the table in
   their leftmost 48 bits and the rest of their bits from SHA-256 of a label, so the leaves of
@@ -85,21 +82,20 @@ defmodule Generator.Chain do
   key event introduced VECTOR_KEY, and its items and observations by name; and the regtest
   chain.
   """
-  def build(options \\ []) do
+  def build do
     regtest = Regtest.extend(Regtest.new(), @first_write - 1)
-    {first, regtest} = first_chain(regtest, Keyword.get(options, :drand, drand?()))
+    {first, regtest} = first_chain(regtest)
     {second, regtest} = second_chain(regtest)
     %{chains: %{first: first, second: second}, regtest: Regtest.extend(regtest, 233)}
   end
 
-  defp first_chain(regtest, drand?) do
+  defp first_chain(regtest) do
     n0 = observation(nist_entropy("01:45:00"), "01:45:05", "n0")
     d0 = observation(drand_entropy(Drand.d0()), "01:45:10", "d0")
     s0 = observation(stellar_entropy("01:45:15"), "01:45:20", "s0")
     b1 = observation(bitcoin_entropy(regtest, 215), "01:45:30", "b1")
-    drand = if drand?, do: [d0], else: []
     h0 = genesis_block(regtest, 200, "01:44:00", Seeds.genesis(), nil, "h0")
-    h1 = data_block(h0, [n0, s0, b1] ++ drand, "01:46:00", Seeds.genesis(), "h1")
+    h1 = data_block(h0, [n0, s0, b1, d0], "01:46:00", Seeds.genesis(), "h1")
     h2 = rotation_block(h1, "01:47:00", {Seeds.genesis(), Seeds.emergency()}, 1, false)
     e1_write = {@first_write, &first_block/3}
     {regtest, e1} = write_epoch(regtest, [h0, h1, h2], "01:47:15", e1_write)
@@ -107,8 +103,7 @@ defmodule Generator.Chain do
     h3 = prerotation_block(h2, "01:47:30", Seeds.emergency(), Seeds.vector())
     n1 = observation(nist_entropy("01:48:00"), "01:48:05", "n1")
     s1 = observation(stellar_entropy("01:48:30"), "01:48:35", "s1")
-    witnesses = %{"bitcoin" => b1, "nist" => n1, "stellar" => s1}
-    witnesses = if drand?, do: Map.put(witnesses, "drand", d0), else: witnesses
+    witnesses = %{"bitcoin" => b1, "drand" => d0, "nist" => n1, "stellar" => s1}
     i = item(h3, witnesses, sound_claims(), "01:49:00", "i")
     h4 = data_block(h3, [i, n1, s1], "01:50:00", Seeds.emergency(), "h4")
     h5 = rotation_block(h4, "01:50:30", {Seeds.emergency(), Seeds.vector()}, 2, true)
@@ -123,11 +118,7 @@ defmodule Generator.Chain do
       blocks: [h0, h1, h2, h3, h4, h5, h6],
       epochs: [e1, e2, e3],
       key_event: 5,
-      subjects:
-        Map.merge(
-          %{b1: b1, i: i, k: k, n0: n0, n1: n1, s0: s0, s1: s1},
-          if(drand?, do: %{d0: d0}, else: %{})
-        )
+      subjects: %{b1: b1, d0: d0, i: i, k: k, n0: n0, n1: n1, s0: s0, s1: s1}
     }
 
     {chain, regtest}
@@ -238,29 +229,6 @@ defmodule Generator.Chain do
       nist_latest: pulse(now),
       drand_latest: Drand.round_at(@drand_network, now)
     }
-  end
-
-  @doc """
-  Whether build/1 gives its drand observation unless told: true, but within without_drand/1.
-  """
-  def drand?, do: Process.get({__MODULE__, :drand}, true)
-
-  @doc """
-  The value of `fun`, run with build/1 giving no drand observation unless told, for the
-  agent-sufficiency test, whose model has none (SPEC.md 7.4): every model built inside it, and
-  every proof, replay and regtest block made from one, is the model without drand.
-  """
-  def without_drand(fun) do
-    previous = Process.get({__MODULE__, :drand})
-    Process.put({__MODULE__, :drand}, false)
-
-    try do
-      fun.()
-    after
-      if previous == nil,
-        do: Process.delete({__MODULE__, :drand}),
-        else: Process.put({__MODULE__, :drand}, previous)
-    end
   end
 
   @doc "The drand network of the model's drand objects."

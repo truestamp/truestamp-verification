@@ -325,11 +325,10 @@ defmodule Generator.Edit do
   end
 
   @doc """
-  The modeled regtest chain the entries point into (Generator.Chain), built once per run for
-  each model, with its drand observation or without (Generator.Chain.without_drand/1).
+  The modeled regtest chain the entries point into (Generator.Chain), built once per run.
   """
   def regtest do
-    key = {__MODULE__, :regtest, Chain.drand?()}
+    key = {__MODULE__, :regtest}
 
     case Process.get(key) do
       nil ->
@@ -354,7 +353,15 @@ defmodule Generator.Edit do
   same root. With `move: false` its `leaf_index` stays, and a proof that no other size fits
   raises rather than moving it.
   """
-  def resize(proof, q, {kind, preimage}, options \\ []) do
+  def resize(proof, q, leaf, options \\ []) do
+    case resized(proof, q, leaf, options) do
+      nil -> raise ArgumentError, "no other tree_size of #{q} walks to the same root"
+      resized -> put(proof, q, resized)
+    end
+  end
+
+  @doc "The inclusion proof resize/4 puts at `q`, or nil where it would raise."
+  def resized(proof, q, {kind, preimage}, options \\ []) do
     leaf = Bytes.hex(Registry.record_hash(kind, get(proof, preimage)))
     %{"leaf_index" => index, "tree_size" => size} = inclusion = get(proof, q)
     root = Merkle.walk(leaf, inclusion)
@@ -364,10 +371,7 @@ defmodule Generator.Edit do
     move? = Keyword.get(options, :move, true) and index == size - 1
     candidates = if move?, do: sizes ++ [moved], else: sizes
 
-    case Enum.find(candidates, &(Merkle.walk(leaf, &1) == root)) do
-      nil -> raise ArgumentError, "no other tree_size of #{q} walks to the same root"
-      resized -> put(proof, q, resized)
-    end
+    Enum.find(candidates, &(Merkle.walk(leaf, &1) == root))
   end
 
   @doc """

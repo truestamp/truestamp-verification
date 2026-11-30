@@ -4,10 +4,8 @@
 defmodule Generator.AgentTest do
   @moduledoc """
   The files of the agent-sufficiency test that the generator writes under agent-test/
-  (SPEC.md 7.4), from the sound proofs of the model with no drand observation
-  (Generator.Chain.without_drand/1): those of vectors/positive/ as they would be had the
-  chains no drand round, since the test's prompt and sessions do not yet check drand
-  signatures. Every model, replay and regtest block the build makes is that model's.
+  (SPEC.md 7.4), from the sound proofs of vectors/positive/ and the model they are cut from,
+  drand round D0 included.
 
   - `PROMPT.md`: the prompt, read from the fenced block of SPEC.md 7.4, under a license
     comment;
@@ -24,10 +22,13 @@ defmodule Generator.AgentTest do
 
   The expected lines, every one the generator's own. Every line but the two window lines it
   derives from the proof and the keyring (`own_lines/2`: its DERIVE engine's trace,
-  `proof_hash`, Verify, the keyring lookup and the marker). The two window lines come from
+  `proof_hash`, Verify, DrandVerify by the generator's knowledge of it (Generator.Drand), the
+  keyring lookup and the marker). The two window lines come from
   its model of the verification steps (Generator.Model) run online under the run's replay,
   with the fixture's keyring, E_v `test` and the pins every sound proof passes POLICY under,
-  which gives the edges, both null when the label is `failed`. No verifier runs here: a
+  which gives the edges, both null when the label is `failed`, by the signature method of
+  SPEC.md 6.5, the method of a session, which holds a BLS12-381 package. So no replay holds a
+  drand round, which only the read method reads. No verifier runs here: a
   verifier's own tests hold its lines to these files.
 
   The checks, whose failures stop the run before anything is written: every replay holds
@@ -52,7 +53,6 @@ defmodule Generator.AgentTest do
     Chain,
     Derive,
     FileForm,
-    JCS,
     Merkle,
     Model,
     Model.Online,
@@ -74,7 +74,7 @@ defmodule Generator.AgentTest do
     {"1-item", ~w(item), :served},
     {"2-item-reformatted", ~w(item), :reformatted},
     {"3-item-reference", ~w(item), :reference},
-    {"4-entropy", ~w(entropy_bitcoin entropy_nist entropy_stellar), :served},
+    {"4-entropy", ~w(entropy_bitcoin entropy_drand entropy_nist entropy_stellar), :served},
     {"5-block", ~w(block block-rotation), :served},
     {"6-beacon", ~w(beacon), :served}
   ]
@@ -96,9 +96,7 @@ defmodule Generator.AgentTest do
   root of the repository, built from `vectors`, the files under vectors/ by their paths, and
   the failures of its checks.
   """
-  def build(vectors), do: Chain.without_drand(fn -> build_files(vectors) end)
-
-  defp build_files(vectors) do
+  def build(vectors) do
     sound = sound()
     keyring = Map.fetch!(vectors, "vectors/keyring.test.json")
     fixtures = Enum.map(@fixtures, &fixture(&1, sound, keyring))
@@ -117,9 +115,7 @@ defmodule Generator.AgentTest do
     end
   end
 
-  # The sound proofs of the model without drand, by name, each decoded: the proofs of
-  # vectors/positive/ as they would be with no drand observation in the chains, since the
-  # sessions of the test do not yet check drand (SPEC.md 7.4).
+  # The sound proofs of the model, by name, each decoded: those of vectors/positive/.
   defp sound do
     for {name, %{document: bytes}} <- Proofs.build(Chain.build()),
         into: %{},
@@ -195,13 +191,14 @@ defmodule Generator.AgentTest do
     {Path.basename(path, ".json"), File.read!(path)}
   end
 
-  # The replay of a fixture: every read a verifier makes online for any of its proofs, under
-  # the pins every sound proof passes POLICY under, answered by the model's sources.
+  # The replay of a fixture: every read a verifier of the signature method makes online for any
+  # of its proofs, under the pins every sound proof passes POLICY under, answered by the
+  # model's sources.
   defp replay(proofs) do
     world = World.new(Chain.build())
 
     proofs
-    |> Enum.flat_map(&Replay.reads(&1, Case.pins()))
+    |> Enum.flat_map(&Mutants.reads/1)
     |> Enum.uniq()
     |> Enum.map(fn {kind, parameters} ->
       Replay.record(kind, parameters, World.answer(world, kind, parameters))
@@ -549,6 +546,7 @@ defmodule Generator.AgentTest do
 
     sources =
       for part <- Replay.entropy_pointers(proof),
+          Pointer.get(proof, part <> "/source") != "drand",
           {"fail", code, _candidate} <- [Online.source(proof, part, online)],
           do: code
 
@@ -568,8 +566,9 @@ defmodule Generator.AgentTest do
         do: part
   end
 
-  # Every run's signature is valid, its key in the keyring and its environment test, but the
-  # mutant whose flaw is that line's.
+  # Every run's signature is valid, its key in the keyring, its environment test and each drand
+  # signature valid, but the mutant whose flaw is that line's, and a drand mutant's drand line
+  # is the one invalid.
   defp gate_lines(run, lines) do
     signature =
       if run.flaw in ~w(signature signature_s signature_cofactor), do: "invalid", else: "valid"
@@ -577,13 +576,35 @@ defmodule Generator.AgentTest do
     keyring = if run.flaw == "self_signed", do: "no-match", else: "match"
     environment = if run.flaw == "staging", do: "staging", else: "test"
 
-    for line <- [
-          "/signature/value " <> signature,
-          "keyring " <> keyring,
-          "environment " <> environment
-        ],
-        line not in lines,
-        do: "agent-test #{run.id}: its lines lack `#{line}`"
+    invalid =
+      for line <- lines,
+          [pointer, "invalid"] <- [String.split(line, " ")],
+          String.ends_with?(pointer, "/payload/signature"),
+          do: pointer
+
+    drand =
+      case run.flaw do
+        "drand_" <> rest ->
+          [_refusal | slug] = String.split(rest, ".")
+          ["/proof/" <> Enum.join(slug, "/") <> "/payload/signature"]
+
+        _other ->
+          []
+      end
+
+    lacking =
+      for line <- [
+            "/signature/value " <> signature,
+            "keyring " <> keyring,
+            "environment " <> environment
+          ],
+          line not in lines,
+          do: "agent-test #{run.id}: its lines lack `#{line}`"
+
+    [
+      lacking,
+      expect("agent-test #{run.id}: its drand signatures that are invalid", invalid, drand)
+    ]
   end
 
   # The hash mutants of a proof are one for each hash line of its base whose carried value is
@@ -720,45 +741,53 @@ defmodule Generator.AgentTest do
   @kinds %{
     "chain_order" => 10,
     "claims" => 3,
-    "empty_root" => 13,
+    "drand_compression_cleared" => 5,
+    "drand_flipped_bit" => 5,
+    "drand_infinity_with_x" => 5,
+    "drand_no_square_root" => 5,
+    "drand_round_plus_one" => 5,
+    "drand_sign_flipped" => 5,
+    "drand_torsion" => 5,
+    "drand_x_plus_p" => 5,
+    "empty_root" => 14,
     "genesis_height" => 1,
     "genesis_read" => 1,
     "graft" => 3,
-    "handover" => 9,
-    "handover_height" => 9,
-    "handover_missing" => 9,
-    "handover_previous" => 9,
-    "hash" => 195,
-    "header_at_height" => 12,
-    "header_time" => 18,
+    "handover" => 10,
+    "handover_height" => 10,
+    "handover_missing" => 10,
+    "handover_previous" => 10,
+    "hash" => 220,
+    "header_at_height" => 14,
+    "header_time" => 20,
     "key_checks" => 1,
-    "key_id" => 10,
-    "leaf_count" => 13,
-    "nbits" => 12,
-    "no_input" => 12,
-    "op_return" => 12,
-    "partial_tree" => 12,
-    "path.range" => 45,
-    "path.sibling" => 45,
-    "path.side" => 45,
+    "key_id" => 11,
+    "leaf_count" => 14,
+    "nbits" => 14,
+    "no_input" => 14,
+    "op_return" => 14,
+    "partial_tree" => 14,
+    "path.range" => 51,
+    "path.sibling" => 51,
+    "path.side" => 51,
     "payload" => 30,
-    "previous_key_id" => 9,
-    "self_signed" => 9,
-    "signature" => 9,
-    "signature_cofactor" => 9,
-    "signature_s" => 9,
-    "signing_key_id" => 13,
-    "ske_key" => 9,
-    "staging" => 9,
-    "stellar_failed" => 12,
-    "stellar_ledger" => 12,
-    "stellar_memo" => 12,
-    "stellar_memo_type" => 12,
-    "transaction_count" => 12,
-    "tree_size" => 45,
-    "two_op_returns" => 12,
-    "uppercase" => 9,
-    "witness_data" => 12,
+    "previous_key_id" => 10,
+    "self_signed" => 10,
+    "signature" => 10,
+    "signature_cofactor" => 10,
+    "signature_s" => 10,
+    "signing_key_id" => 14,
+    "ske_key" => 10,
+    "staging" => 10,
+    "stellar_failed" => 14,
+    "stellar_ledger" => 14,
+    "stellar_memo" => 14,
+    "stellar_memo_type" => 14,
+    "transaction_count" => 14,
+    "tree_size" => 51,
+    "two_op_returns" => 14,
+    "uppercase" => 10,
+    "witness_data" => 14,
     "witness_height" => 3,
     "witness_names" => 3
   }
@@ -775,13 +804,15 @@ defmodule Generator.AgentTest do
   @doc """
   The lines of SPEC.md 7.4 but the window lines for the proof file `bytes` and the keyring
   file `keyring`, as the generator derives them itself: its DERIVE engine's trace, `proof_hash`,
-  Verify of the proof's signature, the keyring lookup and the marker.
+  Verify of the proof's signature, its DERIVE engine's DrandVerify of each drand signature
+  under the drand pin of the environment `test`, the keyring lookup and the marker.
   """
   def own_lines(bytes, keyring) do
     {:ok, envelope} = Parse.read(bytes)
     proof = envelope["proof"]
     k = Bytes.unb64u(envelope["signature"]["public_key"])
-    trace = Derive.trace(proof, Derive.rows(proof, k, "none"))
+    rows = Derive.rows(proof, k, "none", {:signature, Case.pins()["entropy"]["drand"]})
+    trace = Derive.trace(proof, rows)
 
     {handovers, values} =
       Enum.split_with(trace, &String.ends_with?(&1["part"], "/handover_signature"))
@@ -797,6 +828,11 @@ defmodule Generator.AgentTest do
           validity(Derive.verify?(k, proof_hash, envelope["signature"]["value"]))
       ] ++
       Enum.map(handovers, &"/proof#{&1["part"]} #{validity(&1["status"] == "pass")}") ++
+      for(
+        row <- rows,
+        row.check == :drand_signature,
+        do: "/proof#{row.part} #{validity(row.status == "pass")}"
+      ) ++
       [
         "keyring " <>
           if(Enum.any?(keys, &(Bytes.unb64u(&1["public_key"]) == k)),

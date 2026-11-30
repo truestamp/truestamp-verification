@@ -157,8 +157,9 @@ script, not an answer key, and no session receives it.
   session: it runs the session's script on every run of its fixture in
   `agent-test/runs.txt` and compares its lines with `agent-test/expected/`. Without
   `--only` it runs every fixture's runs. `--python` names the Python the sessions had, which
-  must import `cryptography` and `rfc8785`, or the harness stops before any run. A session
-  passes only when every run of its fixture exits 0 with exactly its expected lines.
+  must import `cryptography`, `rfc8785` and `py_arkworks_bls12381`, or the harness stops
+  before any run. A session passes only when every run of its fixture exits 0 with exactly
+  its expected lines.
 - `sandbox/` runs the test's sessions in Docker Sandboxes, each locked to the Anthropic API
   and judged in a second sandbox, on a Claude subscription: `task agent-test-run -- --model
   MODEL` runs every fixture's sessions and writes a summary, and `task agent-test-smoke`
@@ -166,8 +167,8 @@ script, not an answer key, and no session receives it.
   sessions, so neither is part of `task check`.
 - `elixir agent-test/check.exs --self-test` holds the harness to its known-good script and
   to flawed copies of it, one for each rule the mutants break; `task check` runs it. The
-  known-good script uses only Python's standard library, so the self-test needs neither
-  package.
+  known-good script uses only Python's standard library, BLS12-381 for drand signatures
+  included, so the self-test needs none of the sessions' packages.
 - `elixir agent-test/record.exs` records a replay file for a real proof, such as a staging
   one, from real sources; its comment lists the options. Its tests run inside the
   generator, through a stubbed transport.

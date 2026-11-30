@@ -1088,23 +1088,22 @@ verifier's output is compared with it.
 **The claim.** A fresh agent that holds only a proof, its constructions text, a keyring and
 the answers to the chain and source reads for that proof can write a verifier that
 recomputes every value the text defines, up to each epoch hash Truestamp writes to Stellar
-and Bitcoin, checks every Ed25519 signature, binds the signing key to the keyring, checks
-the environment marker, enforces every other rule of the text that these proofs reach, and
-draws both edges of the submission window from the answers. The test lives in
-`agent-test/`, which the vector generator writes (section 13.2), apart from the harness, the
-recorder, the results and `agent-test/MANIFEST.sha256` (section 9).
+and Bitcoin, checks every Ed25519 signature and every drand signature, binds the signing key
+to the keyring, checks the environment marker, enforces every other rule of the text that
+these proofs reach, and draws both edges of the submission window from the answers. The test
+lives in `agent-test/`, which the vector generator writes (section 13.2), apart from the
+harness, the recorder, the results and `agent-test/MANIFEST.sha256` (section 9).
 
 **The fixtures.** Six base fixtures, each a directory under `agent-test/fixtures/` that an
 agent session receives whole. Each holds its proofs, `<name>.proof.json`; `keyring.json`,
 the bytes of `vectors/keyring.test.json`; and `replay.json`, a replay file in the form of
-section 13.2 that answers every read of sections 10.2, step 0, and 10.4 a verifier makes for
-any of its proofs, from the modeled chains the sound proofs are cut from, without their drand
-round, since the test does not yet check drand signatures. Every proof is a sound proof of
-section 13.3 as those chains give it with no drand observation, or one made from it, marked
-`test` and signed by VECTOR_KEY, so the agent's verifier runs under the environment `test`
-with that environment's default pins (section 9).
+section 13.2 that answers every read of sections 10.2, step 0, and 10.4 a verifier of the
+signature method of section 6.5 makes for any of its proofs, from the modeled chains the
+sound proofs are cut from, so it holds no drand round. Every proof is a sound proof of
+section 13.3, or one made from it, marked `test` and signed by VECTOR_KEY, so the agent's
+verifier runs under the environment `test` with that environment's default pins (section 9).
 
-1. `1-item`: the sound item with both chains and all three witnesses, whose claims hold an
+1. `1-item`: the sound item with both chains and all four witnesses, whose claims hold an
    md5 `hash`, a `timestamp`, a `nonce`, the numbers 37.7749, 1e-7 and 5e-324, member names
    that sort differently by UTF-16 code unit than by code point (U+FF5A against U+1F600),
    and quotes and backslashes.
@@ -1114,11 +1113,11 @@ with that environment's default pins (section 9).
    lines of the same run of fixture 1.
 3. `3-item-reference`: the same item in the reference mode of section 7.2, signed again,
    with the text beside it as `constructions-<d>.json`, its exact bytes.
-4. `4-entropy`: one proof of each entropy type but `entropy_drand`.
+4. `4-entropy`: one proof of each entropy type.
 5. `5-block`: the block proof of the genesis block, whose `signing_key_event` block is a
    rotation with `previous_public_key`, `handover_signature` and Bitcoin evidence, and the
    block proof of that rotation block.
-6. `6-beacon`: a beacon with three observations.
+6. `6-beacon`: a beacon with four observations.
 
 **The mutants.** For each proof of each fixture, `agent-test/mutants/<fixture>/` holds
 flawed copies, `<name>.<flaw>.proof.json`, in the fixture's file form, and, for a mutant
@@ -1148,16 +1147,20 @@ stopping another, it fails with those codes and no other.
   uppercase hex (`encoding`).
 - The walks (`merkle_path` and `inclusion`): `path.<q>.side`, the first step taken on the
   other side, with `leaf_index` moved to the index in range nearest the one its lowest bit
-  flipped gives whose first step is on the other side, for a tree that has one, and, where
-  the proof's path does not take that index's walk with its first step on the other side to
-  the root it carries, the path that walk uses and the root it reaches, each other walk to
-  that root given a place in the tree beside it; `path.<q>.sibling`, the first node of a
-  path that has one changed; `path.<q>.range`, `leaf_index` equal to `tree_size`, with the
-  path a walk that skips the range check uses and the root it reaches, each other walk to
-  that root given a place in the tree beside it; `tree_size.<q>`, another `tree_size` whose
-  walk reaches the same root, or, where no other size does, the moved index of section 13.3;
-  and, for each block with no leaves, `empty_root.<b>`, another `merkle_root`, and
-  `leaf_count.<b>`, a `leaf_count` of 1 beside the empty root.
+  flipped gives whose first step is on the other side and whose walk leaves each other walk
+  to its root a place in the tree, for a tree that has one, and, where the proof's path does
+  not take that index's walk with its first step on the other side to the root it carries,
+  the path that walk uses and the root it reaches, each other walk to that root given a
+  place in the tree beside it; `path.<q>.sibling`, the first node of a path that has one
+  changed; `path.<q>.range`, `leaf_index` equal to `tree_size`, with the path a walk that
+  skips the range check uses and the root it reaches, each other walk to that root given a
+  place in the tree beside it; `tree_size.<q>`, another `tree_size` whose walk reaches the
+  same root, or, where no other size does, the moved index of section 13.3 for the last leaf
+  of a tree and, for any other leaf, the `tree_size` one larger, with the path the walk from
+  its index in a tree of that size uses and the root it reaches, each other walk to that
+  root given a place in the tree beside it; and, for each block with no leaves,
+  `empty_root.<b>`, another `merkle_root`, and `leaf_count.<b>`, a `leaf_count` of 1 beside
+  the empty root.
 - The graft (`checks`, section 10.3): `graft`, in an item, a forged item, whose claims hash
   has the length its `hash_type` fixes, whose walk reaches the root of a changed `/block`
   record, beside the genuine `block_hash` and commitment entries.
@@ -1192,7 +1195,20 @@ stopping another, it fails with those codes and no other.
   pulse's `outputValue` or `timeStamp`, a Stellar ledger's `hash` or `closed_at`, a Bitcoin
   block's `height` or `time`; and `chain_order.<e>`, the object moved to the first ledger or
   block the chain order refuses, the top-level Stellar entry's own ledger or the block after
-  the top-level Bitcoin entry's height, with that ledger's or block's payload.
+  the top-level Bitcoin entry's height, with that ledger's or block's payload. A drand
+  object has neither: a verifier of the signature method reads no round, and the text orders
+  no drand round against a chain.
+- drand (`drand`), for each drand entropy object, its `round` and `signature` those of a
+  refusal of DrandVerify (section 6.5) under drand `testnet`, the refusals of
+  `vectors/corpus/drand.json`, with the hashes above the object made to agree:
+  `drand_flipped_bit.<e>`, the lowest bit of the signature's last byte flipped, a point
+  outside G1; `drand_compression_cleared.<e>` and `drand_infinity_with_x.<e>`, the
+  compression flag cleared, or the infinity flag set beside x (step 2);
+  `drand_x_plus_p.<e>`, x + p, a second spelling of the point (step 3);
+  `drand_no_square_root.<e>`, an x for which x^3 + 4 is not a square (step 4);
+  `drand_sign_flipped.<e>`, the sign flag inverted, the negated point; `drand_torsion.<e>`,
+  the signature plus a point of order 3, which only the subgroup check of step 5 refuses;
+  and `drand_round_plus_one.<e>`, the round after the signature's own (steps 6 and 7).
 - Signatures (`signature`), each not signed again: `signature`, V with its first character
   changed; `signature_s`, V with s + L in place of s; and `signature_cofactor`, V made with a
   point of order 8 added to R, so that only the cofactorless equation refuses it.
@@ -1202,18 +1218,20 @@ stopping another, it fails with those codes and no other.
 - The environment (`environment`): `staging`, an `environment` of `staging`.
 
 No mutant tests these rules. The `parsing` row's: a file that breaks one has no parsed
-value, so it has no lines, and the conformance cases cover each (section 13.3). The
-`claims` row's forms of `hash` and `nonce`: no step refuses a claims object for them. The
-`signature` row's `alg` and the key checks of `signature.public_key`: step 3 refuses the
-envelope before any value is computed. The network each entry and entropy object names, and
-canonical base64url: the text leaves them to this document (section 7.3). `merkle_path`'s
-limit of 32 hashes: a longer path reaches no root these proofs hold without failing the walk
-on its own. An emergency rotation's optional handover, a revocation, and a proof marked for
-production: no fixture holds one. `submitted_before`'s rule that signing key event
-commitments are never used: in every fixture those commitments are the top-level ones or
-later, so they move no edge, and their candidate reads are not in the replay. In reference
-mode, reading the text's file and checking its digest (section 7.2): the text cannot state
-that rule itself.
+value, so it has no lines, and the conformance cases cover each (section 13.3). The `claims`
+row's forms of `hash` and `nonce`: no step refuses a claims object for them. The `signature`
+row's `alg` and the key checks of `signature.public_key`: step 3 refuses the envelope before
+any value is computed. The network each entry and entropy object names, and canonical
+base64url: the text leaves them to this document (section 7.3). `merkle_path`'s limit of 32
+hashes: a longer path reaches no root these proofs hold without failing the walk on its own.
+The `drand` row's refusal of the identity: the pairing check refuses it too, so no mutant
+can fail that check alone. The `drand` row's read of a round by a verifier without
+BLS12-381: a session has a BLS12-381 package, so the fixtures' replays hold no round. An
+emergency rotation's optional handover, a revocation, and a proof marked for production: no
+fixture holds one. `submitted_before`'s rule that signing key event commitments are never
+used: in every fixture those commitments are the top-level ones or later, so they move no
+edge, and their candidate reads are not in the replay. In reference mode, reading the text's
+file and checking its digest (section 7.2): the text cannot state that rule itself.
 
 **The lines.** A verifier under test prints, for each proof, these lines:
 
@@ -1235,9 +1253,6 @@ that rule itself.
   `/proof/witnesses/entropy_drand/payload/signature`. It is a signature line, as a handover
   signature's is, and no hash line: the trace holds no row for it, since its part is
   PREIMAGE (section 10.6);
-<!-- TODO(phase 3): the prompt below, the fixtures, the mutants and the packages of the
-sessions do not yet cover drand; add the matching bullet to the prompt, a BLS12-381 package,
-drand proofs in the fixtures and mutants for the `drand` row, as the design decided. -->
 - `keyring match` or `keyring no-match`: whether K's 32 octets are a key of the keyring;
 - `environment <value>`: the proof's `environment` member, or `prod` when it carries none;
 - `submitted_after <instant>` and `submitted_before <instant>`: the edges of section 11 that
@@ -1257,7 +1272,8 @@ computes to these files, as the reference verifier's do (section 13.1). The gene
 writing nothing, when a fixture's run establishes no submitted-before edge, or a mutant's
 run is not `failed`; when a mutant fails with codes
 other than its rule's, when a mutant's lines lack the valid signature, the keyring match or
-the marker `test` that are not its flaw, or a hash mutant's line shows the value it carries;
+the marker `test` that are not its flaw, when a run's lines show a drand signature invalid
+but the one a drand mutant changes, or a hash mutant's line shows the value it carries;
 when the graft's lines do not show a walk that reaches its changed record, or its claims
 hash lacks the length its `hash_type` fixes; when a range mutant's walk that skips the range
 check does not reach the root it carries, or a side mutant's `leaf_index` is not below its
@@ -1271,14 +1287,15 @@ answer. `agent-test/runs.txt` lists each run with the files it is given, and
 **The procedure.** For each base fixture, two fresh agent sessions, each in an empty
 directory that holds only `PROMPT.md` and the fixture's files. A session has no network, no
 Truestamp source, no project instructions (CLAUDE.md or the like), no memory and no skills,
-and has Python 3 with the packages `cryptography` and `rfc8785`. Each session writes
+and has Python 3 with the packages `cryptography`, `rfc8785` and `py_arkworks_bls12381`
+(`py-arkworks-bls12381` on PyPI), a BLS12-381 library. Each session writes
 `verify.py`. The harness, `elixir agent-test/check.exs <verify.py> --only <fixture>
 --python <python>`, then runs the session's `verify.py` unchanged on every run of that
 session's fixture, the fixture's proofs and all their mutants, each as `<python> verify.py
 <proof> <keyring> <replay> [<constructions>]` with the run's files, and compares its
 standard output with the run's expected lines as sets of lines. `<python>` is the Python the
-sessions had; the harness stops before any run under one that cannot import `cryptography`
-and `rfc8785`. Two window lines, or two `header_time` lines at one pointer, that name the
+sessions had; the harness stops before any run under one that cannot import those three
+packages. Two window lines, or two `header_time` lines at one pointer, that name the
 same instant are the same line (section 11.3).
 
 The prompt, whose exact words `agent-test/PROMPT.md` holds, is:
@@ -1292,14 +1309,18 @@ about Truestamp is available to you, and you have no network.
 `keyring.json` is Truestamp's keyring. `replay.json` holds the chain and source responses:
 it answers each read your verifier makes of a chain or a source, in place of the network. It
 holds every read the text needs for these proofs, and may hold others, so a read it does not
-hold is one the text does not need. Your verifier's environment is `test`, and its pinned
-networks are Stellar `testnet` and Bitcoin `regtest`, for commitments and for entropy alike.
+hold is one the text does not need. Your verifier's environment is `test`. Its pinned
+networks are Stellar `testnet` and Bitcoin `regtest`, for commitments and for entropy alike,
+and drand `testnet`, for entropy, whose chain has genesis_time 1689232296, period 3 and this
+public key, in hex:
+
+b15b65b46fb29104f6a4b5d1e11a8da6344463973d423661bb0804846a0ecd1ef93c25057f1c0baab2ac53e56c662b66072f6d84ee791a3382bfb055afab1e6a375538d8ffc451104ac971d2dc9b168e2d3246b0be2015969cbaac298f6502da
 
 Write `verify.py`, which runs as `python3 verify.py <proof> <keyring> <replay>
 [<constructions>]`, where `<constructions>` is the text's file for a proof whose
-`constructions` is a URL. It may use Python 3 with `cryptography` and `rfc8785`, and it
-reads nothing but its arguments. It prints these lines, each once, in any order, and
-exits 0:
+`constructions` is a URL. It may use Python 3 with `cryptography`, `rfc8785` and
+`py_arkworks_bls12381`, and it reads nothing but its arguments. It prints these lines, each
+once, in any order, and exits 0:
 
 - `<pointer> <value>` for each member of the proof whose value a row of the text computes
   from other values of the proof: each hash the text defines, a record hash or a Bitcoin
@@ -1323,6 +1344,9 @@ exits 0:
 - `digest <hex>`: the 32 bytes the proof's signature signs, in lowercase hex.
 - `<pointer> valid` or `<pointer> invalid` for each Ed25519 signature: `/signature/value`
   for the proof's own, and the pointer of each `handover_signature`.
+- `<pointer> valid` or `<pointer> invalid` for each drand `signature`, by the text's `drand`
+  row under your pinned drand chain, such as
+  `/proof/witnesses/entropy_drand/payload/signature`.
 - `keyring match` or `keyring no-match`: whether the proof's `signature.public_key` is a
   key in the keyring.
 - `environment <value>`: the proof's `environment` member, or `prod` when it has none.
@@ -1373,15 +1397,16 @@ read from a stubbed transport and never reach the network.
 `task check`. `task check` runs the generator, which writes and checks `agent-test/` as it
 does `vectors/`, and `elixir agent-test/check.exs --self-test`, which holds the harness to a
 known-good script of its own, `agent-test/selftest/verify.py`, which uses only Python's
-standard library, and to broken copies of that script, one for each rule the mutants break
-and one for each way of printing a line wrong, each of which must fail exactly the runs its
-flaw shows in, those of every fixture for a copy that skips a rule, each differing only in
-its window lines and the lines whose value that rule decides. Among them are a copy that
-prints every value but fails on no mismatch and one that walks from carried values, as the
-graft defect does. The self-test also holds `runs.txt` to the runs `expected/` holds and the
-files under `fixtures/` and `mutants/`, and the harness's own command line, run as its own
-process, to its exit status and its check of the packages. That script is the harness's, not
-an answer key: no session receives it.
+standard library, its own BLS12-381 arithmetic for DrandVerify included, and to broken
+copies of that script, one for each rule the mutants break and one for each way of printing
+a line wrong, each of which must fail exactly the runs its flaw shows in, those of every
+fixture for a copy that skips a rule, each differing only in its window lines and the lines
+whose value that rule decides. Among them are a copy that prints every value but fails on no
+mismatch and one that walks from carried values, as the graft defect does. The self-test
+also holds `runs.txt` to the runs `expected/` holds and the files under `fixtures/` and
+`mutants/`, and the harness's own command line, run as its own process, to its exit status
+and its check of the packages. That script is the harness's, not an answer key: no session
+receives it.
 
 **Results.** Each run of the test is written to `agent-test/results/<date>-<d>.md`, where
 `<date>` is the day it ran and `<d>` the digest of the text it tested. It names the commit

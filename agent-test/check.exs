@@ -20,11 +20,12 @@
 # parallel.
 #
 # PYTHON is `python3` on PATH unless given. Before any run, it must import the packages the
-# prompt promises a session, cryptography and rfc8785, or the harness stops, naming them, so a
-# missing package is never read as a failure of the text.
+# prompt promises a session, cryptography, rfc8785 and py_arkworks_bls12381, or the harness
+# stops, naming them, so a missing package is never read as a failure of the text.
 #
 # --self-test holds the harness to its own known-good script, agent-test/selftest/verify.py,
-# which is not an answer key (no session receives it) and uses only the standard library:
+# which is not an answer key (no session receives it) and uses only the standard library,
+# BLS12-381 for DrandVerify included, so the self-test needs none of the sessions' packages:
 # that script must pass every run; a copy of it with its BREAK line set to each flaw below
 # that skips a rule must fail exactly the runs of every fixture that the flaw shows in, each
 # only in its window lines, but for the lines whose value that rule decides, and one set to a
@@ -46,7 +47,13 @@ defmodule AgentTest.Check do
 
   @dir __DIR__
   @timeout 60_000
-  @packages ~w(cryptography rfc8785)
+  @packages ~w(cryptography rfc8785 py_arkworks_bls12381)
+
+  # The kinds of the drand mutants, one for each refusal of DrandVerify they carry: a script
+  # that skips DrandVerify passes them all.
+  @drand_kinds ~w(drand_compression_cleared drand_flipped_bit drand_infinity_with_x
+                  drand_no_square_root drand_round_plus_one drand_sign_flipped drand_torsion
+                  drand_x_plus_p)
 
   # Each flaw the self-test sets in a copy of the known-good script, the runs it runs on, and
   # which of them it must fail: the base proofs (:base), every run (:all), none (:none), or
@@ -118,6 +125,13 @@ defmodule AgentTest.Check do
       {"genesis_read", :every, {:kinds, ~w(genesis_read)}, []},
       {"ske_chain", :every, {:ske_chain}, []},
       {"uppercase", :every, {:kinds, ~w(uppercase)}, []},
+      {"drand", :every, {:kinds, @drand_kinds}, []},
+      {"drand_flags", :every, {:kinds, ~w(drand_compression_cleared drand_infinity_with_x)},
+       ["/payload/signature "]},
+      {"drand_canonical", :every, {:kinds, ~w(drand_x_plus_p)}, ["/payload/signature "]},
+      {"drand_sign", :every, {:kinds, ~w(drand_sign_flipped)}, ["/payload/signature "]},
+      {"drand_subgroup", :every, {:kinds, ~w(drand_torsion)}, ["/payload/signature "]},
+      {"drand_line", "1-item", :all, nil},
       {"window_second", "1-item", :base, nil},
       {"instant_format", "1-item", :none, nil},
       {"extra", "1-item", :all, nil},
@@ -212,11 +226,17 @@ defmodule AgentTest.Check do
 
       {_output, _code} ->
         halt(
-          "agent-test: #{python} cannot import #{Enum.join(@packages, " and ")}, which the " <>
+          "agent-test: #{python} cannot import #{packages()}, which the " <>
             "prompt promises a session (SPEC.md 7.4): install them, or give --python a Python " <>
             "that has them, the Python the sessions had."
         )
     end
+  end
+
+  # The packages, named for a person: `a, b and c`.
+  defp packages do
+    {init, [last]} = Enum.split(@packages, -1)
+    Enum.join(init, ", ") <> " and " <> last
   end
 
   # ---------------------------------------------------------------------------------------
@@ -747,7 +767,7 @@ defmodule AgentTest.Check do
       end,
       case session.(known_good, lacks) do
         {output, 1} ->
-          if String.contains?(output, "cannot import cryptography and rfc8785"),
+          if String.contains?(output, "cannot import #{packages()}"),
             do: [],
             else: "a Python without the packages stops the harness without naming them"
 

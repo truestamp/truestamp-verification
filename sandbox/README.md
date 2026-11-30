@@ -7,21 +7,22 @@ SPDX-License-Identifier: Apache-2.0
 
 A session of the agent-sufficiency test (`SPEC.md` 7.4) is a fresh agent in an empty
 directory. It has no network, no Truestamp source, no project instructions, no memory and no
-skills, and it has Python 3 with `cryptography` and `rfc8785`. This directory builds that
+skills, and it has Python 3 with `cryptography`, `rfc8785` and `py_arkworks_bls12381`, a
+BLS12-381 library for drand signatures. This directory builds that
 place with [Docker Sandboxes](https://docs.docker.com/ai/sandboxes/) (`sbx`), locally, for
 Claude Code signed in with a Claude subscription.
 
 | File | What it is |
 |---|---|
 | `agent-test.sbxenv.yaml` | The environment file: the built-in `claude` agent, the kit below, the session's directory as the only workspace, skills off, and `lockdown.py` run once the sandbox exists. |
-| `kits/agent-test/` | A mixin kit. It installs `cryptography` and `rfc8785` from hash-pinned wheels (`files/home/agent-test/requirements.txt`), and turns off Claude Code's updater, telemetry and error reports. |
+| `kits/agent-test/` | A mixin kit. It installs `cryptography`, `rfc8785` and `py-arkworks-bls12381` from hash-pinned wheels (`files/home/agent-test/requirements.txt`), and turns off Claude Code's updater, telemetry and error reports. |
 | `lockdown.py` | It denies the sandbox every host but `api.anthropic.com` and `platform.claude.com`, and asks the policy engine about every host again to check it did. |
 | `smoke.py` | The smoke test below. |
 | `judge.sbxenv.yaml` | The judge's environment file: the same sandbox, with the session's directory as the workspace and `agent-test/` mounted read-only beside it. |
 | `sbx-python` | A Python for the harness that runs `python3` in a judge sandbox. |
 | `run-session.py` | Runs one session end to end: its directory, its sandbox, `claude -p`, the judge, and a record of both. |
 | `run-test.py` | Runs the whole test on a model, every fixture's sessions several at a time, and writes a summary (`task agent-test-run`). |
-| `preflight/` | `plain.py` and `complete.py`, the harness's known-good script on `cryptography` and `rfc8785` (the library pre-flight below). |
+| `preflight/` | `plain.py` and `complete.py`, the harness's known-good script on `cryptography`, `rfc8785` and `py_arkworks_bls12381` (the library pre-flight below). |
 
 ## Running the test again
 
@@ -96,7 +97,7 @@ hold:
    - `lockdown.py`'s check holds.
    - PyPI, GitHub and an unknown host are refused from inside, and `pip` cannot download.
    - After lockdown, the policy log shows no other host allowed.
-3. **The packages:** `cryptography` 50.0.2 and `rfc8785` 0.1.4.
+3. **The packages:** `cryptography` 50.0.2, `rfc8785` 0.1.4 and `py-arkworks-bls12381` 0.5.0.
 4. **A clean session.** `claude -p` runs in the directory with only Bash, Read, Edit and
    Write, and no MCP servers, skills, commands or plugins of yours, and it reads the
    directory's file.
@@ -220,7 +221,7 @@ packages the session had. The harness runs on the host as always; only Python ru
 
 ## Library pre-flight
 
-No verifier built on `cryptography` and `rfc8785`, what a session is promised, had been
+No verifier built on `cryptography` and `rfc8785`, what a session was promised, had been
 judged before. `preflight/plain.py` is the known-good script with only its primitives
 changed: Ed25519 through `Ed25519PublicKey.from_public_bytes(...).verify` and JCS through
 `rfc8785.dumps`, with none of its own key checks, s check, cofactorless equation, number
@@ -233,6 +234,23 @@ OpenSSL 4.0.3, `rfc8785` 0.1.4, Python 3.14.4).
 | `agent-test/selftest/verify.py` (standard library) | 758 of 758 |
 | `preflight/plain.py` | 757 of 758 |
 | `preflight/complete.py` | 758 of 758 |
+
+When drand joined the fixtures (890 runs), both scripts gained DrandVerify through
+`py_arkworks_bls12381` 0.5.0: `G1Point.from_compressed_bytes`, `G1Point.hash_to_curve` under
+the DST of SPEC.md 6.5, and `GT.pairing_check`. `complete.py` also refuses the identity,
+since the library reads an infinity flag set beside a nonzero x as the identity rather than
+refusing it; the pairing check refuses the identity anyway. They were judged on the host,
+not in a judge sandbox (macOS arm64, Python 3.13.9, `cryptography` 50.0.2, `rfc8785` 0.1.4):
+
+| Script | Runs passed |
+|---|---|
+| `agent-test/selftest/verify.py` (standard library) | 890 of 890 |
+| `preflight/plain.py` | 889 of 890 |
+| `preflight/complete.py` | 890 of 890 |
+
+`plain.py`'s one failure is still `5-block/block.key_checks.block`. The library keeps every
+refusal of the drand mutants itself: the flags, x below p, the square root, the subgroup and
+the pairing.
 
 - **The one failure of `plain.py`** is `5-block/block.key_checks.block`: it draws a window
   (`submitted_before 2026-09-26T01:47:15Z`) where both edges must be `none`. The mutant's

@@ -140,9 +140,11 @@ def main():
         run(["sbx", "cp", os.path.join(out, "prompt.txt"), f"{name}:/tmp/prompt.txt"])
         versions = run(["sbx", "exec", name, "sh", "-c",
                         "claude --version | cut -d' ' -f1; python3 -c 'import sys, importlib.metadata as m; "
-                        "print(sys.version.split()[0], m.version(\"cryptography\"), m.version(\"rfc8785\"))'"])
+                        "print(sys.version.split()[0], m.version(\"cryptography\"), m.version(\"rfc8785\"), "
+                        "m.version(\"py-arkworks-bls12381\"))'"])
         v = versions.stdout.split()
-        summary["versions"] = dict(zip(["claude_code", "python", "cryptography", "rfc8785"], v))
+        summary["versions"] = dict(zip(["claude_code", "python", "cryptography", "rfc8785",
+                                        "py_arkworks_bls12381"], v))
 
         # 3. The session.
         transcript = os.path.join(out, "transcript.jsonl")

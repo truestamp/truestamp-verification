@@ -19,22 +19,7 @@
       "answer": {
         "outcome": "found",
         "value": {
-          "hash": "490ad1be7f5ff657b8a37f696daebc5585d381ca54c17ca8106c54e725852643",
-          "median_time_past": 1790386980,
-          "transaction_count": 3
-        }
-      },
-      "read": {
-        "height": 218,
-        "kind": "bitcoin_block_at_height",
-        "network": "regtest"
-      }
-    },
-    {
-      "answer": {
-        "outcome": "found",
-        "value": {
-          "hash": "066ee8ed37e3b69aaef26bca28f2818674e61412e1be5bc8f17b0e4cc5971386",
+          "hash": "32100504c10d137fbd84f34576b13790e4f5b376b410a0d8e3948b3f6e0733c6",
           "median_time_past": 1790387220,
           "transaction_count": 5
         }
@@ -49,13 +34,13 @@
       "answer": {
         "outcome": "found",
         "value": {
-          "hash": "0e0c4622149194aa2d64e55cc0d40f279f2c2a3c8c33d0e4cd2b84ecf805a40a",
-          "median_time_past": 1790387580,
+          "hash": "2a5317c78f9450b576e8860acc31dfa65486bfd5e9c60a0a0a7758d6e0e70168",
+          "median_time_past": 1790387820,
           "transaction_count": 1
         }
       },
       "read": {
-        "height": 228,
+        "height": 232,
         "kind": "bitcoin_block_at_height",
         "network": "regtest"
       }
@@ -88,14 +73,14 @@
       "answer": {
         "outcome": "found",
         "value": {
-          "outputValue": "0F209B792804BD0BB0EC385917560B263A9E9D805F8EE0423CC1345E0E81156A0C9F3F14EBA50D8C39E21C4F247807A98CF4647C39BEA5A1B29064B8ECF90F4D",
-          "timeStamp": "2026-09-26T01:45:00.000Z"
+          "outputValue": "FDBA0E7DA81C11481C72F9B01CBAE7C364C53270C8EDFFB34537C8F7028D75163D70C142873DD560A6E985101A99E02BD7C7EA6ABA8BD36F3C581CB65C2F6216",
+          "timeStamp": "2026-09-26T01:48:00.000Z"
         }
       },
       "read": {
         "chainIndex": 2,
         "kind": "nist_pulse",
-        "pulseIndex": 1200015
+        "pulseIndex": 1200018
       }
     },
     {
@@ -114,28 +99,28 @@
       "answer": {
         "outcome": "found",
         "value": {
-          "closed_at": "2026-09-26T01:45:15Z",
-          "hash": "8113dd6d2037bb3f44d3056a323ea85f9257efafc0fda7b567918635b0ef58ea"
+          "closed_at": "2026-09-26T01:48:30Z",
+          "hash": "84e52c6a9487098304fe1c3ccd550a0c323e330db2e8854c17145b217a94c6e7"
         }
       },
       "read": {
         "kind": "stellar_ledger",
         "network": "testnet",
-        "sequence": 1000183
+        "sequence": 1000222
       }
     },
     {
       "answer": {
         "outcome": "found",
         "value": {
-          "closed_at": "2026-09-26T01:47:15Z",
-          "hash": "aa5a9bbbece5365a0542ded39106bdf44fe7698c7cb9a50a786c0cb8019815c4"
+          "closed_at": "2026-09-26T01:51:15Z",
+          "hash": "ed4f19f6b1be8262ae2931cda5d914f39ed110f187225c59e57575f1b8154585"
         }
       },
       "read": {
         "kind": "stellar_ledger",
         "network": "testnet",
-        "sequence": 1000207
+        "sequence": 1000255
       }
     },
     {
@@ -143,29 +128,13 @@
         "outcome": "found",
         "value": {
           "ledger": 1000255,
-          "memo": "488e6583a192071810724dd392b551c4ca119ca6688deb9034683eb42eba1364",
+          "memo": "45781fbe1c90d822712fedc1f90e81d7233f91f6c1472cf8779c0842df000907",
           "memo_type": "hash",
           "successful": true
         }
       },
       "read": {
-        "hash": "860d4085c0af0b5f8cadff2bb0647cf75bbd16901817684dc4e180c200c70681",
-        "kind": "stellar_transaction",
-        "network": "testnet"
-      }
-    },
-    {
-      "answer": {
-        "outcome": "found",
-        "value": {
-          "ledger": 1000207,
-          "memo": "7b0a478399a286650c13691627a0893d707cf63515b57d4fec3b7f6ad0e7ee39",
-          "memo_type": "hash",
-          "successful": true
-        }
-      },
-      "read": {
-        "hash": "ce220fa351309fe7ccdb0ee6ab8f873784082da489a2e749ca3ca1b98a97d1a6",
+        "hash": "24ac5448c4acfdf98fde18c6c66a24e692219066161774f881034e309e3f5acd",
         "kind": "stellar_transaction",
         "network": "testnet"
       }

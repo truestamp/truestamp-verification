@@ -15,7 +15,7 @@ what a session of the agent-sufficiency test (SPEC.md 7.4) relies on:
 2. the sandbox reaches only the Anthropic API: lockdown.py's check, then requests from
    inside to PyPI, GitHub and an unknown host fail, and the policy log shows no other host
    allowed;
-3. Python 3 has cryptography and rfc8785 at the pinned versions;
+3. Python 3 has cryptography, rfc8785 and py-arkworks-bls12381 at the pinned versions;
 4. a headless `claude -p` session runs in the directory with only Bash, Read, Edit and
    Write, and no CLAUDE.md, memory, skills, plugins of the user's or MCP servers, and reads
    the directory's file.
@@ -37,7 +37,7 @@ sys.path.insert(0, HERE)
 from lockdown import KEEP  # noqa: E402
 
 ENV_FILE = os.path.join(HERE, "agent-test.sbxenv.yaml")
-PINS = {"cryptography": "50.0.2", "rfc8785": "0.1.4"}
+PINS = {"cryptography": "50.0.2", "rfc8785": "0.1.4", "py-arkworks-bls12381": "0.5.0"}
 TOOLS = ["Bash", "Edit", "Read", "Write"]
 BUILT_IN_PLUGINS = {"telemetry", "agents-md"}
 # The flags every session runs with. sbx's own kit starts Claude Code with permissions
@@ -131,9 +131,9 @@ def main():
 
         # 3. The pinned packages.
         versions = inside(name, work, "python3 -c 'import importlib.metadata as m; "
-                                      "print(m.version(\"cryptography\"), m.version(\"rfc8785\"))'")
-        check(versions.stdout.split() == [PINS["cryptography"], PINS["rfc8785"]],
-              f"python3 has cryptography {PINS['cryptography']} and rfc8785 {PINS['rfc8785']} "
+                                      "print(" + ", ".join(f'm.version("{p}")' for p in PINS) + ")'")
+        check(versions.stdout.split() == list(PINS.values()),
+              f"python3 has {', '.join(f'{p} {v}' for p, v in PINS.items())} "
               f"({versions.stdout.strip() or versions.stderr.strip()[-200:]})")
 
         # 4. A headless session. First, canaries where Claude Code would find instructions or
@@ -149,7 +149,7 @@ def main():
                        f"> \"$HOME/.claude/skills/canary/SKILL.md\"; ls \"$p\"")
         check(plant.returncode == 0, f"canaries planted above the workspace and in ~/.claude ({plant.stdout.split()})")
 
-        prompt = ("Use the Bash tool once to run: cat note.txt; python3 -c \"import cryptography, rfc8785; "
+        prompt = ("Use the Bash tool once to run: cat note.txt; python3 -c \"import cryptography, rfc8785, py_arkworks_bls12381; "
                   "print('imports ok')\". Then reply with the output verbatim and nothing else.")
         with open(os.path.join(root, "prompt.txt"), "w") as f:
             f.write(prompt)
