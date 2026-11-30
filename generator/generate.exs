@@ -19,9 +19,9 @@
 # class module under lib/cases/ and its expected output computed by the generator's own model
 # of the verification steps (lib/model.exs, with lib/parse.exs and lib/schema.exs, the DERIVE
 # engine of lib/derive.exs, and for an online case the reads of lib/model_online.exs, answered
-# from its replay). Last, under corpus/, the known answers for JCS, Ed25519 and base64url
-# (lib/corpus.exs, with the point arithmetic of lib/ed25519.exs) and the real Bitcoin bytes
-# (lib/real_bitcoin.exs). And item-codes.json, the known answers for the item code of SPEC.md
+# from its replay). Last, under corpus/, the known answers for JCS, Ed25519, base64url and
+# drand's DrandVerify (lib/corpus.exs, with the point arithmetic of lib/ed25519.exs, and
+# lib/drand.exs) and the real Bitcoin bytes (lib/real_bitcoin.exs). And item-codes.json, the known answers for the item code of SPEC.md
 # 3.9, which are not cases (lib/cases/item_codes.exs, with the generator's own item code,
 # lib/item_code.exs).
 #
@@ -34,7 +34,11 @@
 #      JSON number as its nearest binary64 value) is run against answers that do not come
 #      from the generator: kept by hand from RFC 8785, from the Merkle library's
 #      vectors/merkle.json, from Bitcoin's chains and from Bitcoin Core's tests, computed by
-#      Python's float() (known_answers/binary64.txt), or read from the files under spec/. A
+#      Python's float() (known_answers/binary64.txt), or read from the files under spec/.
+#      drand signatures cannot be computed here at all, since the generator does no BLS12-381
+#      arithmetic: every drand object is a real round captured from the relays, or a change to
+#      one whose invalidity is certain (known_answers/drand.json, lib/drand.exs), and each
+#      pinned chain's hash is drand's construction of it from the pins. A
 #      primitive that changes breaks this table instead of quietly publishing new bytes
 #      (lib/known_answers.exs, lib/binary64.exs). The generator reads every number itself,
 #      since the C library's strtod aborts the VM on some long numbers on macOS 27, and the
@@ -73,6 +77,7 @@
 #      the pins the sound proofs pass POLICY under, and every place spec/schema.json gives
 #      the class UUID7 has a SHAPE case of a `\n` on the end of its value.
 #   4. The corpus. Each JCS input reads under J1 to J6 and gives its output byte for byte;
+#      each drand case gives the verdict and step Generator.Drand knows for it;
 #      each Ed25519 case gives its verdict, step by step, under the generator's own Verify and
 #      the same pass or fail under the model's, and what its `about` says a verifier that
 #      skips steps 2 and 3 gives is OpenSSL's own verdict; each base64url spelling is on its
@@ -129,16 +134,16 @@
 # own JCS and its own Merkle walk, so a defect in one cannot hide in both.
 
 for file <-
-      ~w(base binary64 ed25519 bitcoin regtest chain pointer edit proofs bitcoin_parse
+      ~w(base binary64 drand ed25519 bitcoin regtest chain pointer edit proofs bitcoin_parse
                derive parse schema model_online model cases cases/sound cases/parse cases/front
-               cases/shape cases/derive known_answers corpus item_code cases/item_codes replay
+               cases/shape cases/derive cases/drand known_answers corpus item_code cases/item_codes replay
                cases/online cases/sources real_bitcoin consistency vectors sound mutations
                spec_rows positive rederive worked_example
                agent_mutants agent_test recorder) do
   Code.require_file("lib/#{file}.exs", __DIR__)
 end
 
-alias Generator.{AgentTest, Cases, Consistency, Corpus, Files, KnownAnswers}
+alias Generator.{AgentTest, Cases, Consistency, Corpus, Drand, Files, KnownAnswers}
 alias Generator.{Cases.ItemCodes, RealBitcoin, Recorder, Rederive, Replay, Spec, Vectors}
 alias Generator.WorkedExample
 
@@ -162,6 +167,7 @@ files = Vectors.files()
 
 failures =
   KnownAnswers.run() ++
+    Drand.check() ++
     Rederive.run(files) ++
     case_failures ++
     Corpus.check(files) ++

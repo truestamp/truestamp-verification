@@ -198,6 +198,27 @@ defmodule Generator.Edit do
   end
 
   @doc """
+  A beacon less its observation `name`, as if its /block held only the others: the rest keep
+  their order and take the indexes from 0, the record's `leaf_count` is their count, and the
+  tree is built again (retree/1). The beacon of four observations less D0 holds B1 as the last
+  of three leaves, where SPEC.md 13.3's moved leaf index starts.
+  """
+  def drop_observation(proof, name) do
+    observations =
+      proof
+      |> get("/observations")
+      |> Map.delete(name)
+      |> Enum.sort_by(fn {_name, o} -> o["inclusion_proof"]["leaf_index"] end)
+      |> Enum.with_index()
+      |> Map.new(fn {{n, o}, i} -> {n, put_in(o, ["inclusion_proof", "leaf_index"], i)} end)
+
+    proof
+    |> put("/observations", observations)
+    |> put("/block/record/leaf_count", map_size(observations))
+    |> retree()
+  end
+
+  @doc """
   A genesis block record's changed `metadata.genesis` made to agree again: its
   `previous_block_hash`, H(0x30, genesis), then the hashes above the block at `b`
   (recommit/2).
@@ -303,12 +324,17 @@ defmodule Generator.Edit do
     |> put(n <> "/header_merkle_root", Bitcoin.display(root))
   end
 
-  @doc "The modeled regtest chain the entries point into (Generator.Chain), built once per run."
+  @doc """
+  The modeled regtest chain the entries point into (Generator.Chain), built once per run for
+  each model, with its drand observation or without (Generator.Chain.without_drand/1).
+  """
   def regtest do
-    case Process.get({__MODULE__, :regtest}) do
+    key = {__MODULE__, :regtest, Chain.drand?()}
+
+    case Process.get(key) do
       nil ->
         regtest = Chain.build().regtest
-        Process.put({__MODULE__, :regtest}, regtest)
+        Process.put(key, regtest)
         regtest
 
       regtest ->

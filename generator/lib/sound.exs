@@ -21,7 +21,7 @@ defmodule Generator.Sound do
     items = for %{"type" => "item"} = p <- proofs, full_item?(p), do: p
 
     List.flatten([
-      truth("an item with all three witnesses and both chains", items != []),
+      truth("an item with all four witnesses and both chains", items != []),
       for({label, holds} <- claims_properties(), do: truth(label, Enum.any?(items, holds))),
       truth("one such item whose claims hold all of these", Enum.any?(items, &all_claims?/1)),
       for({label, holds} <- properties(), do: truth(label, Enum.any?(proofs, holds)))
@@ -34,7 +34,7 @@ defmodule Generator.Sound do
   defp full_item?(proof) do
     names = proof |> get("/subject/record/witness_hashes") |> Map.keys() |> Enum.sort()
 
-    names == ~w(block entropy_bitcoin entropy_nist entropy_stellar) and
+    names == ~w(block entropy_bitcoin entropy_drand entropy_nist entropy_stellar) and
       proof |> get("/commitments") |> Map.keys() |> Enum.sort() == ~w(bitcoin stellar)
   end
 
@@ -62,7 +62,8 @@ defmodule Generator.Sound do
       {"a proof whose signing_key_event block is a rotation with previous_public_key, " <>
          "handover_signature and Bitcoin evidence", &rotation_with_bitcoin?/1},
       {"a proof of an older item signed by the key a later rotation introduced", &older_item?/1},
-      {"a beacon with three observations", &beacon?(&1, 3)},
+      {"an entropy_drand proof", &(&1["type"] == "entropy_drand")},
+      {"a beacon with four observations", &beacon?(&1, 4)},
       {"a beacon with no observation", &beacon?(&1, 0)},
       {"a subject alone in its block", &(get(&1, "/subject/inclusion_proof") == @alone)},
       # The shapes the cases of SPEC.md 13.3 start from.
@@ -80,10 +81,8 @@ defmodule Generator.Sound do
        &last_of_three?(&1, "/signing_key_event/block", "/signing_key_event/commitments")},
       {"a subject that is the last of three leaves in its block",
        &last_leaf_of_three?(get(&1, "/subject/inclusion_proof"))},
-      {"a beacon observation that is the last of three leaves in its block",
-       &Enum.any?(Map.values(&1["observations"] || %{}), fn o ->
-         last_leaf_of_three?(o["inclusion_proof"])
-       end)},
+      {"a beacon observation that is the last of four leaves in its block, after D0, so the " <>
+         "last of three in the beacon less D0", &last_after_drand?/1},
       {"an emergency_rotation with no handover_signature", &emergency_without_signature?/1}
     ]
   end
@@ -151,6 +150,21 @@ defmodule Generator.Sound do
   # same path, also reaches the root as index 1 of two.
   defp last_leaf_of_three?(%{"leaf_index" => 2, "tree_size" => 3}), do: true
   defp last_leaf_of_three?(_inclusion_proof), do: false
+
+  defp last_after_drand?(proof) do
+    observations = proof["observations"] || %{}
+    index = fn o -> o["inclusion_proof"]["leaf_index"] end
+
+    case Map.pop(observations, "entropy_drand") do
+      {nil, _others} ->
+        false
+
+      {drand, others} ->
+        Enum.any?(Map.values(others), fn o ->
+          o["inclusion_proof"]["tree_size"] == 4 and index.(o) == 3 and index.(drand) < 3
+        end)
+    end
+  end
 
   defp emergency_without_signature?(proof) do
     Enum.any?(~w(/block /witnesses/block /signing_key_event/block), fn b ->

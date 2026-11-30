@@ -82,8 +82,9 @@ consult, not a source to translate.
     the part its row names, which section 10.2, step 7 fixes.
     The reference verifier's `lib/truestamp/verify/schema.ex` is a checker that gives it.
 - Test the building blocks before the whole:
-  - `vectors/corpus/`: JCS under `jcs/`, `ed25519.json`, `base64url.json`, and real
-    Bitcoin transactions and merkleblocks under `bitcoin/`;
+  - `vectors/corpus/`: JCS under `jcs/`, `ed25519.json`, `base64url.json`, `drand.json`
+    (real drand rounds and the refusals of section 6.5's DrandVerify, for the signature
+    method), and real Bitcoin transactions and merkleblocks under `bitcoin/`;
   - the Merkle tree of section 5, whose known answers are `vectors/merkle.json` in
     [truestamp-merkle-ex](https://github.com/truestamp/truestamp-merkle-ex); this
     repository has none of its own;
@@ -104,17 +105,23 @@ consult, not a source to translate.
   - Every offline case applies to every verifier. An online case applies only to a
     verifier that makes the chain and source reads of section 10.4; its answers are in a
     replay file under `vectors/corpus/replay/`.
-  - An online case can give a Stellar or Bitcoin network several sources, in its config's
-    `sources`, with a source policy; the replay's records of that network then name the
-    source that answers (section 13.2). Give each named source its own identity read and its
-    own reads, run each CHAIN and SOURCES row once per source as if it were the only one, and
-    combine the outcomes as section 10.4 says. A case without `sources` has one source per
+  - A verifier checks drand entropy objects by one of the two methods of section 6.5: the
+    signature method, which verifies the BLS signature and needs BLS12-381, or the read
+    method, which reads the round from a drand relay. A case's `expected` is the signature
+    method's output; a verifier of the read method compares with `expected_read` where the
+    case has one, and names its method in its claim of conformance.
+  - An online case can give a Stellar, Bitcoin or drand network several sources, in its
+    config's `sources`, with a source policy; the replay's records of that network then name
+    the source that answers (section 13.2). Give each named source its own reads, and a
+    Stellar or Bitcoin one its own identity read (a drand relay has none), run each CHAIN and
+    SOURCES row once per source as if it were the only one, and combine the outcomes as
+    section 10.4 says. A case without `sources` has one source per
     network, which every policy treats alike.
   - Section 13.1 says what is compared. For a bare rejection: `code`, and `sub_reason`
     when the code has one. Otherwise: the `label`, the `code` when the case's `expected`
     gives one, and every row as (code, part, status, step), in order, passes and skips
-    included; for an online case, also each edge's
-    instant and basis, compared as instants. Messages, `values` and exit codes are never
+    included; for an online case, and an offline case whose proof carries a drand entropy
+    object, also each edge's instant and basis, compared as instants. Messages, `values` and exit codes are never
     compared.
 - The reference verifier's `livebooks/walkthrough.livemd`, a Livebook notebook, runs the
   verifier over one proof and prints every value the trace holds, each declared value

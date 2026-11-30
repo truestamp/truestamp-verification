@@ -30,7 +30,7 @@
 /proof/subject/observation_hash 7d851a90b5192ebf9e4f1afadc8cd4b9b1e31db28ce3a2790e7d12d8daf5d673
 /proof/subject/record/entropy_hash 2bfcd684973d6e7234cb0d27174cd2b317cf53219ddd8609d6728a286b046dab
 /signature/value valid
-digest 4f6b6294df8a406b7670cdf80c9d9edc01023d7a9f1cb2b00beb1573a426cb8a
+digest 523157c2dad187b6ae3c9f1ab17cc0aec8da250de08f3de9ef2b057511015c9e
 environment test
 keyring match
 submitted_after none

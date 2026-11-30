@@ -22,9 +22,9 @@ item (claims a user submitted), an entropy observation, a block, or a beacon val
 A proof establishes that the subject's data existed and is unchanged, and places its
 submission in a submission window: after the submitted-after edge and before the
 submitted-before edge. A verifier draws both edges from reads of public chains and entropy
-sources that it makes during verification (section 11), never from times the proof
-carries. A proof does not establish when the data was created, who wrote it, or that any
-claim in it is true.
+sources that it makes during verification, or from a drand signature it verifies
+(section 11), never from times the proof carries. A proof does not establish when the data
+was created, who wrote it, or that any claim in it is true.
 
 This document is for anyone, human or agent, who writes or audits a verifier, and
 Truestamp's own verifier follows it too. Where the constructions text a proof carries
@@ -45,6 +45,8 @@ appear in all capitals, as shown here.
 - `||` concatenates byte strings, and `0xNN` is the one byte with that value.
 - SHA-256 is that of FIPS 180-4. SHA-256d(x) is SHA-256(SHA-256(x)), and rev(x) is x with
   its bytes in reverse order.
+- uint32_be(n) and uint64_be(n) are the integer n as 4 and 8 bytes, unsigned and
+  big-endian; int64_be(n) is n as 8 bytes, two's complement and big-endian.
 - JCS(x) is the UTF-8 encoding of the value x under the JSON Canonicalization Scheme of
   RFC 8785.
 - H(p, R) = SHA-256(p || JCS(R)) is the record hash of section 4.1.
@@ -80,10 +82,11 @@ for its member. Each pattern below is written bare and MUST match the whole stri
 | TIME | `[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z`, and format(parse(s)) = s | `header_time`, Stellar `closed_at` |
 | NISTTIME | TIME with a 3-digit fraction of a second before `Z` | NIST `timeStamp` |
 | NISTHEX | `[0-9A-F]{128}` | NIST `outputValue`, as NIST publishes it |
+| DRANDSIG | `[0-9a-f]{96}` | drand `signature`: the 48 bytes of a compressed G1 point (section 6.5) |
 | UUID7 | `[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}`, a UUIDv7 (RFC 9562 section 5.7) in lowercase | block, observation and item `id` |
 | INT | an integer from 0 to 9007199254740991 (MAX_INTEGER) | every number outside `subject.claims` |
 | ASCII128, ASCII16 | 1 to 128 (or 16) printable ASCII characters, with no `"` or `\` | `reason`, NIST `version` |
-| NETWORK | Stellar `public` or `testnet`; Bitcoin `mainnet`, `testnet` or `regtest` | every `network` |
+| NETWORK | Stellar `public` or `testnet`; Bitcoin `mainnet`, `testnet` or `regtest`; drand `mainnet` or `testnet` | every `network` |
 | ENV | `dev`, `staging` or `test` | `environment` |
 
 The base64url classes are unpadded (RFC 4648 section 5), and the class of the last
@@ -94,6 +97,8 @@ value against its class before it decodes it. TIME and NISTTIME cover the years 
 9999 in the proleptic Gregorian calendar, RFC 3339's range. Their round trip rejects
 `24:00:00`, February 30, a seconds value of 60, and February 29 of a year that is not a leap
 year, such as 1900 or 2100; year 0000 is a leap year, so `0000-02-29T00:00:00Z` passes.
+DRANDSIG matches any 96 hex digits; which of them is the one canonical encoding of a point
+is not a matter of pattern, and section 6.5 decides it.
 
 ### 2.5 Normative references
 
@@ -114,11 +119,15 @@ and its data:
 | JSON Schema, draft 2020-12 | `spec/schema.json` (section 9) |
 | BCP 14 (RFC 2119, RFC 8174) | requirements language (section 2.1) |
 | BIP 37 and BIP 144 | the Bitcoin merkleblock, and the transaction serialized without witness data |
-| the Bitcoin and Stellar protocols, and NIST's Randomness Beacon | commitments, chain reads and entropy sources |
+| RFC 9380, Hashing to Elliptic Curves | the hash of a drand round's message to G1, suite `BLS12381G1_XMD:SHA-256_SSWU_RO_` (the signature method of section 6.5) |
+| draft-irtf-cfrg-bls-signature-05, BLS Signatures, and draft-irtf-cfrg-pairing-friendly-curves-11, Pairing-Friendly Curves | BLS12-381, its pairing, its compressed point encoding (the ZCash serialization of the latter's appendix C), subgroup checks, and the CoreVerify of the former's section 2.7 under its ciphersuite `BLS_SIG_BLS12381G1_XMD:SHA-256_SSWU_RO_NUL_` (the signature method of section 6.5) |
+| the Bitcoin and Stellar protocols, NIST's Randomness Beacon, and drand's chains and relay API | commitments, chain reads and entropy sources |
 
 Any conforming implementation of each standard will do; none of them requires a particular
-library. Known answers for JCS, Ed25519 and base64url, and real Bitcoin bytes for the
-parsers of section 10.2, are among the conformance vectors (section 13.2), and the known
+library. A verifier that uses the read method of section 6.5 needs neither RFC 9380 nor
+the two drafts. Known answers for JCS, Ed25519 and base64url, real Bitcoin bytes for the
+parsers of section 10.2, and real drand rounds for the signature check of section 6.5, are
+among the conformance vectors (section 13.2), and the known
 answers for the Merkle tree live with Truestamp's Merkle library (section 5.1).
 
 ## 3. The proof document
@@ -156,10 +165,10 @@ answers for the Merkle tree live with Truestamp's Merkle library (section 5.1).
 | `constructions` | O | the text (an object), its reference URL (a string), or absent (section 7) |
 | `environment` | O | ENV; present exactly when a non-production environment signed the proof (section 6.4) |
 | `format` | R | `"truestamp-proof"` |
-| `observations` | `beacon` R, else F | `{"entropy_X": OBSERVATION_SUBJECT}`, with 0 to 3 members |
+| `observations` | `beacon` R, else F | `{"entropy_X": OBSERVATION_SUBJECT}`, with 0 to 4 members |
 | `signing_key_event` | O | `{block, commitments}`: the committed block whose key event introduced `signature.public_key`; provenance only; present exactly when that block has a final commitment |
 | `subject` | `item` and entropy types R; `block` and `beacon` F | ITEM_SUBJECT or OBSERVATION_SUBJECT |
-| `type` | R | `item`, `entropy_nist`, `entropy_stellar`, `entropy_bitcoin`, `block` or `beacon` |
+| `type` | R | `item`, `entropy_nist`, `entropy_stellar`, `entropy_bitcoin`, `entropy_drand`, `block` or `beacon` |
 | `version` | R | `1` |
 | `witnesses` | `item` R, else F | WITNESSES |
 
@@ -267,6 +276,15 @@ H(0x20, object):
 | NIST | `{"payload": {"pulse": {"chainIndex": INT, "outputValue": NISTHEX, "pulseIndex": INT, "timeStamp": NISTTIME, "version": ASCII16}}, "source": "nist"}` |
 | Stellar | `{"network": NETWORK, "payload": {"closed_at": TIME, "hash": HEX64, "sequence": INT}, "source": "stellar"}` |
 | Bitcoin | `{"network": NETWORK, "payload": {"hash": HEX64, "height": INT, "time": INT}, "source": "bitcoin"}` |
+| drand | `{"network": NETWORK, "payload": {"round": INT, "signature": DRANDSIG}, "source": "drand"}` |
+
+A drand object is one round of the drand chain the verifier pins for its `network`
+(section 9): `round` is the round's number, at least 1, and `signature` is the round's BLS
+signature, the 48 bytes of a compressed G1 point (section 6.5). The chain's hash, public
+key, genesis time and period are pins, never members, so a proof cannot name its own chain.
+The round's randomness, SHA-256 of those 48 bytes, can be derived and so is not carried; a
+verifier MAY show it. The pinned chains are unchained (section 6.5): each round stands
+alone, so an object carries no previous signature.
 
 ### 3.6 Layouts by type
 
@@ -281,11 +299,11 @@ item: the common members, plus
     "item_hash": HEX64,                 // CHECKED = H(0x11, record)
     "record": {"claims_hash": HEX64,    // CHECKED = H(0x10, claims)
                "id": UUID7,
-               "witness_hashes": {"block": HEX64, "entropy_bitcoin": HEX64, "entropy_nist": HEX64, "entropy_stellar": HEX64}}
+               "witness_hashes": {"block": HEX64, "entropy_bitcoin": HEX64, "entropy_drand": HEX64, "entropy_nist": HEX64, "entropy_stellar": HEX64}}
   },                                    // witness_hashes: block R; each entropy_X present iff that source had a current observation
   "witnesses": {"block": BLOCK_NODE, "entropy_X": ENTROPY_OBJECT, ...}   // WITNESSES: exactly the names of witness_hashes
 
-entropy_nist | entropy_stellar | entropy_bitcoin: the common members, plus
+entropy_nist | entropy_stellar | entropy_bitcoin | entropy_drand: the common members, plus
   "subject": {"entropy": ENTROPY_OBJECT,          // OBSERVATION_SUBJECT; its source matches the type
               "inclusion_proof": MERKLE_PROOF,    // Walked from the RECOMPUTED observation_hash
               "observation_hash": HEX64,          // CHECKED = H(0x21, record)
@@ -314,8 +332,8 @@ A verifier MUST treat each value as its class says.
 | PINNED | `format`, `version`, `type`, `environment`, `signature.alg`, `constructions` | compared with pinned values before anything uses them |
 | CHECKED | `claims_hash`, `item_hash`, `entropy_hash`, `observation_hash`, every `block_hash`; the genesis `height` and `previous_block_hash`; `witness_hashes` entries; `/block/record/merkle_root` where the `inclusion_proof` of the subject or of an observation walks to it; every `epoch_hash` and every epoch's `record.merkle_root`; every `inclusion_proof` `tree_size` (section 5.4); Bitcoin `transaction_hash`, `header_hash`, `header_merkle_root`, `header_time`; `key_id` where an event introduces a key, and `signing_key_id` where an event introduces a key or is a prerotation; `previous_key_id`, `handover_signature`; a rotation's `height` and `previous_block_hash`, against the block record that carries it | recomputed and compared |
 | PATH INPUT | every MERKLE_PROOF `path` node and `leaf_index` | bound by the walk |
-| PREIMAGE | every block record's `leaf_count`, and every epoch's `record.leaf_count`; `/block/record/merkle_root` in a `block` proof and in a `beacon` proof with no observations, and the `merkle_root` at `/witnesses/block` and `/signing_key_event/block` (the empty-root rule of section 5.4); the key-event `type` and `public_key`, and a prerotation's `active_key_id`; `raw_transaction`, `txoutproof`; every entropy `source`, and the payload values SOURCES compares (NIST `outputValue`, `timeStamp`; Stellar `hash`, `closed_at`; Bitcoin entropy `height`, `time`) | input to a CHECKED hash or a named check; a payload value is compared with its source only after a read |
-| CHAIN POINTER | Stellar `transaction_hash`, `ledger`; Bitcoin commitment `height`; every `network`; NIST `chainIndex`, `pulseIndex`; Stellar `sequence`; Bitcoin entropy `hash`; `genesis.bitcoin` | may cause an offline rejection (POLICY, LINK_CHAIN_ORDER), but supports a pass or an edge only after a read made during verification |
+| PREIMAGE | every block record's `leaf_count`, and every epoch's `record.leaf_count`; `/block/record/merkle_root` in a `block` proof and in a `beacon` proof with no observations, and the `merkle_root` at `/witnesses/block` and `/signing_key_event/block` (the empty-root rule of section 5.4); the key-event `type` and `public_key`, and a prerotation's `active_key_id`; `raw_transaction`, `txoutproof`; every entropy `source`, and the payload values SOURCES compares (NIST `outputValue`, `timeStamp`; Stellar `hash`, `closed_at`; Bitcoin entropy `height`, `time`; drand `signature`) | input to a CHECKED hash or a named check; a payload value is compared with its source only after a read, and a drand `signature` is checked against the pinned key or compared with a read (section 6.5) |
+| CHAIN POINTER | Stellar `transaction_hash`, `ledger`; Bitcoin commitment `height`; every `network`; NIST `chainIndex`, `pulseIndex`; Stellar `sequence`; Bitcoin entropy `hash`; drand `round`; `genesis.bitcoin` | may cause an offline rejection (POLICY, LINK_CHAIN_ORDER), but supports a pass or an edge only after a read made during verification, or, for a drand `round`, once the signature check of section 6.5 passes |
 | BLOCK HEIGHT | every other `record.height` | used only by LINK_HEAD and by a rotation's `height` check |
 | SUBMITTED | `subject.claims` | bound by `claims_hash`; shown only as the submitter's statement, with at least U+061C, U+200B to U+200F, U+202A to U+202E, U+2060 to U+2064, U+2066 to U+2069 and U+FEFF escaped |
 | RECORDED | ids and their times; the other `previous_block_hash` and `signing_key_id` values; `prerotation_commitment`, `previous_public_key` (only an input to the handover check), `sequence`, `reason`, `revoked_key_id`; NIST `version`; which observation a beacon carries | never a verdict input except where a row above uses it; shown under a provenance heading chosen by attribution |
@@ -328,42 +346,43 @@ section 10.2, and LINK_CHAIN_ORDER and LINK_HEAD are links of section 10.3.
 Measured on JCS(envelope) with the genesis text of section 7.3.
 
 **Recipe.** Build each layout with every hash `a` x 64, key ids `a` x 8, K `A` x 43, V and
-`handover_signature` `A` x 86, `outputValue` `A` x 128, ids of 36 characters, TIME
-values of 20 characters and NIST `timeStamp` of 24. Serialize the envelope with sorted
-keys and no whitespace. The envelope adds 217 octets to |JCS(proof)|.
+`handover_signature` `A` x 86, `outputValue` `A` x 128, drand `signature` `a` x 96, ids
+of 36 characters, TIME values of 20 characters and NIST `timeStamp` of 24. Serialize the
+envelope with sorted keys and no whitespace. The envelope adds 217 octets to |JCS(proof)|.
 
 - **Typical:** subject inclusion proofs of 3 nodes (`leaf_index` 5, `tree_size` 8);
   Stellar and Bitcoin commitment inclusion proofs of 4 and 6 nodes (`leaf_index` 9 and 33,
   `tree_size` 16 and 64); `leaf_count` 8 in every block record but the genesis block's,
   which is 0 under the empty root (section 5.4), and in every epoch record the `tree_size`
   of its entry's proof; a 137-octet raw transaction and a 506-octet
-  txoutproof; 155-octet claims; all three witnesses (and observations); both chains at the
+  txoutproof; 155-octet claims; all four witnesses (and observations); both chains at the
   top level; `metadata` `{}`; at `/signing_key_event`, the genesis block (`height` 0, with
   a genesis key event that carries `prerotation_commitment`) and Stellar only; every other
   height 525,600; Stellar `ledger` and `sequence` of 8 digits; NIST `chainIndex` 1 and
-  `pulseIndex` of 7 digits; a Bitcoin entropy `time` of 10 digits; `public` and `mainnet`;
-  NIST `version` `2.0`; production.
+  `pulseIndex` of 7 digits; a Bitcoin entropy `time` of 10 digits; a drand `round` of 8
+  digits; `public` and `mainnet`; NIST `version` `2.0`; production.
 - **Worst:** 20,480-octet claims; paths of 32 nodes with `leaf_index` 2^32 - 1 and
   `tree_size` 2^32; both chains at both positions, with 1,000-octet raw transactions and
   1,024-octet txoutproofs; `emergency_rotation` events with every optional member and a
   128-character reason at all three block positions; every `leaf_count` 2^32 and every
-  other integer 16 digits; a 16-character NIST `version`; `testnet` on both chains. This is
+  other integer 16 digits; a 16-character NIST `version`; `testnet` on every chain. This is
   a ceiling over what the schema admits for trees of at most 2^32 leaves (section 5.1), not
   a proof Truestamp makes: a key-event block has no leaves (section 5.4), so it is never the
   `/block` of an item or observation proof.
 
 | Proof | Typical, full | Typical, reference | Typical, none | Worst, full |
 |---|---|---|---|---|
-| item | 15,899 | 7,302 | 7,162 | 55,279 |
-| entropy_nist | 14,619 | 6,022 | 5,882 | 32,928 |
-| entropy_stellar | 14,527 | 5,930 | 5,790 | 32,808 |
-| entropy_bitcoin | 14,507 | 5,910 | 5,770 | 32,795 |
-| block | 13,832 | 5,235 | 5,095 | 30,143 |
-| beacon | 16,001 | 7,404 | 7,264 | 38,257 |
+| item | 17,213 | 7,580 | 7,440 | 56,601 |
+| entropy_nist | 15,655 | 6,022 | 5,882 | 33,964 |
+| entropy_stellar | 15,563 | 5,930 | 5,790 | 33,844 |
+| entropy_bitcoin | 15,543 | 5,910 | 5,770 | 33,831 |
+| entropy_drand | 15,559 | 5,926 | 5,786 | 33,839 |
+| block | 14,868 | 5,235 | 5,095 | 31,179 |
+| beacon | 17,726 | 8,093 | 7,953 | 41,951 |
 
-For items, the served size is at most 34,799 + |JCS(claims)| octets in full mode (26,202 by
-reference, 26,062 with none), plus at most 24 octets for `"environment":"staging",`. The
-worst staging item is 55,303 octets, under MAX_DOCUMENT_OCTETS, so every committed subject
+For items, the served size is at most 36,121 + |JCS(claims)| octets in full mode (26,488 by
+reference, 26,348 with none), plus at most 24 octets for `"environment":"staging",`. The
+worst staging item is 56,625 octets, under MAX_DOCUMENT_OCTETS, so every committed subject
 has a proof that fits.
 
 ### 3.9 The item code
@@ -445,9 +464,11 @@ H(p, R) = SHA-256(p || JCS(R))
   neither depends on how the key is written. The key id is cut to 4 bytes and is only an
   index.
 - **Not in the registry:** hashes an outside protocol fixes (Bitcoin's SHA-256d, Stellar
-  transaction hashes, the SHA-512 inside Ed25519), and content digests (the constructions
-  address, a keyring file, a served proof file), which are never record hashes or leaves
-  and are never signed alone.
+  transaction hashes, the SHA-512 inside Ed25519, and drand's: the message of a round,
+  SHA-256(uint64_be(round)) with no prefix, the SHA-256 inside the hash to G1 of RFC 9380,
+  a round's randomness, SHA-256 of its signature's 48 bytes, and a chain's hash, all of
+  section 6.5), and content digests (the constructions address, a keyring file, a served
+  proof file), which are never record hashes or leaves and are never signed alone.
 - **Nothing is reserved.** Every signed message is a prefixed record hash, so `0x7B` is an
   ordinary free byte. Environments are separated by the signed marker and by their own
   keys, not by prefix.
@@ -853,6 +874,106 @@ an offline one, such as: "To check it against the staging keyring, run again off
 each network it pins (section 9), and no public source serves the `regtest` chain that those
 environments commit to.
 
+### 6.5 drand signatures
+
+A drand entropy object (section 3.5) holds one round of a drand chain: a BLS signature on
+the curve BLS12-381 that a threshold of the chain's nodes make together, at a time the
+chain fixed in advance. The verifier's pins decide the chain. Its drand entropy pin names a
+network (section 9), and `spec/drand-chains.json` gives that network's chain: its
+`chain_hash`, `public_key`, `genesis_time`, `period`, `genesis_seed`, `beacon_id` and
+`scheme`. Both pinned chains, quicknet (`mainnet`) and quicknet-t (`testnet`), use the
+scheme `bls-unchained-g1-rfc9380`: signatures are points of G1, the key is a point of G2,
+and each round is signed alone, with no link to the round before. Nothing in a document
+names a chain, a key or a time.
+
+**Two methods.** A verifier checks every drand entropy object by one of two methods, and
+uses the same method in every run:
+
+- **The signature method.** At DERIVE (section 10.2, step 9 (f)), offline and online alike,
+  the verifier checks `signature` by DrandVerify below, under the public key of the chain
+  its drand entropy pin names. SOURCES makes no drand read and reports no row for a drand
+  object.
+- **The read method.** DERIVE checks no drand signature. At SOURCES (step 11), when the
+  external gate is open, the verifier reads the round from a drand relay of that chain and
+  compares `signature` with the signature the relay returns (section 10.4). When the gate
+  is closed, the object's SOURCES row is `skip offline` or `skip prior_failure`, as every
+  SOURCES row is.
+
+A verifier SHOULD use the signature method. A verifier that cannot verify BLS12-381
+signatures MAY use the read method instead. A verifier names its method in its claim of
+conformance (section 13.1), and its report shows the method for each drand object: by the
+row that checked it, a DERIVE row at the object's `signature` or a SOURCES row at the
+object, and by the basis of the candidate it gives, `drand_round_signed` or
+`drand_round_read` (section 11.2).
+
+These names are fixed for both methods: the constructions row `drand` (section 7.3); the
+reason code `drand_signature_invalid`, the signature method's only failure, which has no
+`sub_reason` (section 12.1); the read `drand_round`, whose parameters are `network` and
+`round` and whose one field is `signature` (section 13.2); and the pattern class DRANDSIG
+(section 2.4).
+
+**The round time.** The round time of round n of a chain is T(n) = `genesis_time` +
+(n - 1) x `period`, an integer count of Unix seconds computed from the chain's pins. It is
+written as a TIME (section 2.4), in whole seconds, wherever it appears: as a candidate and
+as an edge's `instant` (sections 10.4 and 11.5). drand's nodes do not sign round n before
+T(n). Under either method, an object whose check passes gives T(n), for its `round` n, as
+its candidate for the submitted-after edge (section 11.2).
+
+**DrandVerify.** p and r are the field prime and the subgroup order of BLS12-381, as
+draft-irtf-cfrg-pairing-friendly-curves-11 section 4.2.1 gives them:
+
+```
+p = 0x1a0111ea397fe69a4b1ba7b6434bacd764774b84f38512bf6730d2a0f6b0f6241eabfffeb153ffffb9feffffffffaaab
+r = 0x73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000001
+```
+
+G1 is the subgroup of order r of the curve y^2 = x^3 + 4 over the integers mod p, and G2
+that of its twist, with g2 the generator of G2 that the draft gives; e is the optimal ate
+pairing of the draft's appendix A. DrandVerify(K_d, n, s), where K_d is the chain's public
+key decoded at load (below), n is the object's `round` and s its `signature`, is:
+
+1. s is the 48 bytes of a string that matched DRANDSIG (section 2.4).
+2. Read the three most significant bits of s's first byte: the compression flag, the
+   infinity flag and the sign flag, in that order. If the compression flag is not 1, or the
+   infinity flag is not 0, fail. So every encoding of the identity fails, and a signature is
+   never the identity.
+3. Let x be the integer s spells, big-endian, with those three bits cleared. If x is not
+   below p, fail.
+4. If x^3 + 4 is not a square mod p, fail. Otherwise let y be the square root of x^3 + 4 mod
+   p whose sign equals the sign flag, where the sign of y is 1 when y > (p - 1) / 2 and 0
+   otherwise, and let S be the point (x, y).
+5. If [r]S is not the identity, fail: S is not in G1.
+6. Let m = SHA-256(uint64_be(n)), 32 bytes, and H the hash of m to G1 by hash_to_curve of
+   RFC 9380 under the suite `BLS12381G1_XMD:SHA-256_SSWU_RO_` (its section 8.8.1), with the
+   domain separation tag the 43 ASCII bytes `BLS_SIG_BLS12381G1_XMD:SHA-256_SSWU_RO_NUL_`.
+7. Pass exactly when e(S, g2) = e(H, K_d).
+
+Steps 2 to 4 are the deserialization of the draft's appendix C, which reads a compressed
+point, with the check that x is below p, which the appendix lacks. With it, steps 2 to 5
+accept exactly one encoding of each point of G1 but the identity: a second spelling of a
+point would otherwise give a second randomness for one round, and a point outside G1 can
+satisfy step 7 for a key it was not made under. Steps 5 to 7 are the CoreVerify of
+draft-irtf-cfrg-bls-signature-05 section 2.7 in its minimal-signature-size variant, under
+the ciphersuite `BLS_SIG_BLS12381G1_XMD:SHA-256_SSWU_RO_NUL_`, with m as the message. The
+schema keeps n from 1 to MAX_INTEGER, inside drand's range of 1 to 2^64 - 1, and round 0,
+drand's genesis, has no signature.
+
+**Loading the pins.** A verifier MUST make these checks on the drand pins of each network
+in `spec/drand-chains.json` when it loads them (section 10.2, step 0), whichever method it
+uses, and on its compiled copy in a test of its own:
+
+- `scheme` is `bls-unchained-g1-rfc9380`, and `period` is at least 1;
+- `chain_hash` is the SHA-256 of uint32_be(`period`) || int64_be(`genesis_time`) || the 96
+  bytes of `public_key` || the 32 bytes of `genesis_seed` || the ASCII bytes of
+  `beacon_id`, drand's own construction of a chain's hash, so a pin mistyped fails here
+  (drand leaves out a `beacon_id` of `default`, which neither pinned chain has);
+- for the signature method, `public_key` decodes as a compressed point of G2 by the steps
+  2 to 5 above, with the twist y^2 = x^3 + 4(u + 1) over the field of p^2 elements, the two
+  coordinates of x, each below p, written x_1 then x_0, and the sign of the draft's
+  appendix C for that field; the point is K_d.
+
+A pin that fails a check is `configuration_error` (section 10.2, step 0).
+
 ## 7. Constructions
 
 ### 7.1 What it is, and who it is for
@@ -904,8 +1025,8 @@ A verifier checks the member at SHAPE (section 10.2), after the signature has pa
 
 ### 7.3 The text
 
-The genesis text: 28 rows, 8,720 octets under JCS, digest
-`c0d70826d7501d5089184d1947bad3dcc33c3172269d425f16fc0025ed07df49`. Every value is printable
+The genesis text: 29 rows, 9,756 octets under JCS, digest
+`cc0cc252b89ae7bceb9c8a69b42544b828e4f0171ffe2868641d1e0e09bef377`. Every value is printable
 ASCII with no `"` or `\`. To reproduce the digest, parse the object below, serialize it
 with sorted keys and no whitespace (exactly JCS for this object), and hash it:
 `hashlib.sha256(json.dumps(obj, sort_keys=True, separators=(",", ":")).encode()).hexdigest()`.
@@ -919,7 +1040,8 @@ with sorted keys and no whitespace (exactly JCS for this object), and hash it:
   "checks": "compute each hash this text defines from its preimage as carried and compare it with the value the proof carries for it; every merkle_path, and every comparison of one hash with another, starts from the computed value, never the carried one",
   "claims": "the submitter's statements exactly as submitted, attested as submitted and never as true; hash is lowercase hex of the length hash_type fixes (for example md5 32, sha1 40, sha256 64) and is never recomputed; timestamp is a time the submitter claims and never an edge of the submission window; nonce, if present, is 1 to 32 bytes in lowercase hex",
   "claims_hash": "SHA-256(0x10 || JCS(claims))",
-  "encoding": "JCS is RFC 8785; hashes, key ids and Bitcoin byte strings are lowercase hex, Bitcoin hashes in the reversed byte order explorers display, except NIST outputValue, which is uppercase hex as NIST publishes it; Ed25519 keys and signatures are unpadded base64url (RFC 4648 section 5); times are RFC 3339 UTC, except the Bitcoin entropy payload time, which is integer Unix seconds; SHA-256d is SHA-256 applied twice; rev reverses byte order; median time past is the median of the header times of a block and the 10 blocks before it",
+  "drand": "a drand entropy object is the round numbered round of the drand chain the verifier pins for network, scheme bls-unchained-g1-rfc9380 on BLS12-381, whose public key, genesis_time and period are pinned with the specification, and nothing in this proof decides that chain; signature is a compressed G1 point in its one canonical encoding, in the prime-order subgroup and not the identity, with e(signature, g2) = e(H(m), public key), where g2 generates G2, m is the SHA-256 of round as 8 big-endian bytes, and H hashes m to G1 by RFC 9380 with the DST BLS_SIG_BLS12381G1_XMD:SHA-256_SSWU_RO_NUL_; a verifier without BLS12-381 may instead read round from a relay of that chain and compare signature with the one returned; the round time is genesis_time + (round - 1) * period, in Unix seconds",
+  "encoding": "JCS is RFC 8785; hashes, key ids, Bitcoin byte strings and the drand signature are lowercase hex, Bitcoin hashes in the reversed byte order explorers display, except NIST outputValue, which is uppercase hex as NIST publishes it; Ed25519 keys and signatures are unpadded base64url (RFC 4648 section 5); times are RFC 3339 UTC, except the Bitcoin entropy payload time, which is integer Unix seconds; SHA-256d is SHA-256 applied twice; rev reverses byte order; median time past is the median of the header times of a block and the 10 blocks before it",
   "entropy_hash": "SHA-256(0x20 || JCS(entropy object))",
   "environment": "present only outside production, naming the environment that signed the proof (dev, staging or test); a verifier rejects a proof from any environment but its own",
   "epoch_hash": "SHA-256(0x40 || JCS(record)) for the epoch of each commitment entry, whose record holds the epoch tree's merkle_root and leaf_count; epoch_hash is the value written to Stellar and Bitcoin, so the chain commits the tree's leaf count with its root",
@@ -937,7 +1059,7 @@ with sorted keys and no whitespace (exactly JCS for this object), and hash it:
   "signature": "signature.value is strict Ed25519 by signature.public_key over the 32 bytes proof_hash = SHA-256(0x50 || JCS(proof)), where proof is the top-level proof member, and signature.alg names exactly this rule; proof_hash is never carried; strict Ed25519 is pure Ed25519 (RFC 8032, not Ed25519ph) with the key checks, s below L, and the cofactorless equation: [s]B - [k mod L]A encodes to R; the key checks refuse a key whose y is at or above 2^255 - 19, and every encoding of a point of small order (order dividing 8)",
   "specification": "the full rules and a reference verifier are at https://github.com/truestamp/truestamp-verification, which governs wherever this summary differs",
   "stellar": "transaction transaction_hash on network is successful, has memo_type hash with memo = epoch.epoch_hash, and is in ledger ledger; network is the verifier's pinned Stellar network, and nothing in this proof decides it",
-  "submitted_after": "the latest of these, each read from its source during verification for an entropy object whose entropy_hash matched: the timeStamp of the NIST pulse at chainIndex and pulseIndex, the closed_at of the Stellar ledger at sequence, or the median time past of the Bitcoin block whose hash is hash, on the best chain or not; the object's payload values (NIST outputValue and timeStamp; Stellar hash and closed_at; Bitcoin height, and time as that block's header nTime) must equal what that read returns, or the proof fails; a time carried in this proof is only compared, never an edge; the network of a Stellar or Bitcoin entropy object is the verifier's pinned network for that source, and nothing in this proof decides it",
+  "submitted_after": "the latest of these, each for an entropy object whose entropy_hash matched: the timeStamp of the NIST pulse at chainIndex and pulseIndex, the closed_at of the Stellar ledger at sequence, or the median time past of the Bitcoin block whose hash is hash, on the best chain or not, each read from its source during verification; and the round time of a drand object whose signature verified, or, for a verifier without BLS12-381, whose round a relay returned during verification with an equal signature; the object's payload values (NIST outputValue and timeStamp; Stellar hash and closed_at; Bitcoin height, and time as that block's header nTime; drand signature, when read) must equal what that read returns, or the proof fails; a time carried in this proof is only compared, never an edge; the network of a Stellar, Bitcoin or drand entropy object is the verifier's pinned network for that source, and nothing in this proof decides it",
   "submitted_before": "the earliest of these, each read from its chain during verification for a top-level commitment: the Stellar ledger closed_at, or the median time past of the best-chain Bitcoin block at height + 10, which assumes at least 6 of blocks height + 1 to height + 10 carry honest times; signing_key_event commitments and times carried in this proof are never used",
   "witnesses": "for each name in record.witness_hashes: witness_hashes.block = the block_hash of witnesses.block, and witness_hashes.entropy_X = the entropy_hash of witnesses.entropy_X; witnesses has exactly the names of witness_hashes"
 }
@@ -945,15 +1067,17 @@ with sorted keys and no whitespace (exactly JCS for this object), and hash it:
 
 Among the rules the text leaves to this document are parsing's size cap, byte order mark
 and overflow (section 10.1), canonical base64url (section 2.4), POLICY's network equality
-(section 10.2, step 8), which keyring governs (section 8), an inverted window (section 11.3),
-and the outcomes of a read that finds nothing or gets no answer (section 10.4). For
+(section 10.2, step 8), which keyring governs (section 8), the decoding steps of a drand
+signature and the load checks of the drand pins (sections 6.5 and 9), an inverted window
+(section 11.3), and the outcomes of a read that finds nothing or gets no answer
+(section 10.4). For
 everything else it summarizes, its `specification` row makes this document govern.
 
 The `checks` row stops a walk from starting at a carried value (the graft defect), and the
 `keyring` row stops a self-signed proof from passing as Truestamp's. The CI of each of
 Truestamp's implementations extracts every `SHA-256(0xNN || ...)` in the text and asserts
 that the byte and the preimage name match the registry, and that the set of rows equals
-this one. Reference mode saves 8,597 octets per proof, and `none` 140 more.
+this one. Reference mode saves 9,633 octets per proof, and `none` 140 more.
 
 ### 7.4 The agent-sufficiency acceptance test
 
@@ -974,10 +1098,11 @@ recorder, the results and `agent-test/MANIFEST.sha256` (section 9).
 agent session receives whole. Each holds its proofs, `<name>.proof.json`; `keyring.json`,
 the bytes of `vectors/keyring.test.json`; and `replay.json`, a replay file in the form of
 section 13.2 that answers every read of sections 10.2, step 0, and 10.4 a verifier makes for
-any of its proofs, from the modeled chains the sound proofs are cut from. Every proof is a
-sound proof of section 13.3, or one made from it, marked `test` and signed by VECTOR_KEY, so
-the agent's verifier runs under the environment `test` with that environment's default pins
-(section 9).
+any of its proofs, from the modeled chains the sound proofs are cut from, without their drand
+round, since the test does not yet check drand signatures. Every proof is a sound proof of
+section 13.3 as those chains give it with no drand observation, or one made from it, marked
+`test` and signed by VECTOR_KEY, so the agent's verifier runs under the environment `test`
+with that environment's default pins (section 9).
 
 1. `1-item`: the sound item with both chains and all three witnesses, whose claims hold an
    md5 `hash`, a `timestamp`, a `nonce`, the numbers 37.7749, 1e-7 and 5e-324, member names
@@ -989,7 +1114,7 @@ the agent's verifier runs under the environment `test` with that environment's d
    lines of the same run of fixture 1.
 3. `3-item-reference`: the same item in the reference mode of section 7.2, signed again,
    with the text beside it as `constructions-<d>.json`, its exact bytes.
-4. `4-entropy`: one proof of each entropy type.
+4. `4-entropy`: one proof of each entropy type but `entropy_drand`.
 5. `5-block`: the block proof of the genesis block, whose `signing_key_event` block is a
    rotation with `previous_public_key`, `handover_signature` and Bitcoin evidence, and the
    block proof of that rotation block.
@@ -1104,6 +1229,15 @@ that rule itself.
 - `/signature/value valid` or `/signature/value invalid`: Verify of section 6.2 for the
   proof's signature, and `<pointer> valid` or `<pointer> invalid` for each
   `handover_signature`, at `/proof` followed by its part;
+- `<pointer> valid` or `<pointer> invalid` for each drand entropy object's `signature`:
+  DrandVerify of section 6.5 under the public key of the chain the run's drand pin names, at
+  `/proof` followed by the pointer of that `signature`, such as
+  `/proof/witnesses/entropy_drand/payload/signature`. It is a signature line, as a handover
+  signature's is, and no hash line: the trace holds no row for it, since its part is
+  PREIMAGE (section 10.6);
+<!-- TODO(phase 3): the prompt below, the fixtures, the mutants and the packages of the
+sessions do not yet cover drand; add the matching bullet to the prompt, a BLS12-381 package,
+drand proofs in the fixtures and mutants for the `drand` row, as the design decided. -->
 - `keyring match` or `keyring no-match`: whether K's 32 octets are a key of the keyring;
 - `environment <value>`: the proof's `environment` member, or `prod` when it carries none;
 - `submitted_after <instant>` and `submitted_before <instant>`: the edges of section 11 that
@@ -1226,7 +1360,9 @@ a session passes when its `verify.py` exits 0 and prints exactly those lines.
 of sections 10.2, step 0, and 10.4 in the replay form of section 13.2, from the sources it
 is given: the identity read of each pinned Stellar and Bitcoin network, each chain read of
 each commitment entry and `genesis.bitcoin`, including the Stellar root and ledger reads
-that a transaction not found leads to, and each entropy read. For each read it fetches every
+that a transaction not found leads to, and each entropy read, a drand round only when given
+a relay for the pinned drand network, as a verifier of the read method of section 6.5 reads
+it. For each read it fetches every
 field of that read's kind, so that one record answers every use of the read; it keeps the
 first answer to a read it meets again and does not read it twice; it fits the `reason` of an
 unreachable answer to ASCII128; and, given the origin of a keyring, such as staging's, it
@@ -1334,7 +1470,8 @@ verifier fixes one keyring for the run:
   (section 6.4), so its best label is `supplied-keyring`.
 - **The reference verifier** (section 13.1) compiles in the pin and offers the supplied
   and keyless modes. Offline, it makes no chain or source read (section 10.4): it confirms
-  that a proof is intact and signed by a key it trusts, and draws no submission window, so
+  that a proof is intact and signed by a key it trusts, and draws no submitted-before edge,
+  and a submitted-after edge only from a drand signature it verifies (section 11.2), so
   its label for a sound production proof signed by a pinned key is
   `internally-consistent`. Given a reader, it makes those reads online and draws both edges
   (section 11), as the CLI does.
@@ -1360,22 +1497,38 @@ The pins are a verifier's trust policy, and each is published as a file under `s
   of the texts under `spec/constructions/`), and `spec/schema.json`: the type registry,
   closed member sets, presence by type and patterns.
 - **Networks:** a commitment pin per chain and, separately, an entropy pin per source that
-  has a network, Stellar's and Bitcoin's. No account or address is pinned. The defaults
-  follow E_v, from `spec/network-pins.json` (below).
+  has a network, Stellar's, Bitcoin's and drand's. drand is an entropy source and never a
+  commitment chain: it has an entropy pin and no commitment pin, and `drand` appears in
+  `spec/network-pins.json` only under `entropy`, never under `commitment`. No account or
+  address is pinned. The defaults follow E_v, from `spec/network-pins.json` (below).
+- **drand chains:** `spec/drand-chains.json` gives, for each drand network, the chain a
+  drand entropy object of that network belongs to: its hash, public key, genesis time,
+  period, genesis seed, beacon id and scheme (section 6.5). The verifier's drand entropy
+  pin selects one of them, and a verifier MUST NOT take a chain, a key or a time from the
+  document. A verifier checks these pins when it loads them (section 6.5).
 - **Sources:** compiled-in defaults, or an operator-pinned Horizon, Esplora or Bitcoin Core
-  server (in the CLI, `--horizon URL`, `--esplora URL` and `--bitcoin-core URL`). Every
-  Stellar and Bitcoin source's identity is checked before its first read (section 10.2,
-  step 0). Regtest has no default. A verifier MUST NOT let a document select a source.
+  server (in the CLI, `--horizon URL`, `--esplora URL` and `--bitcoin-core URL`), or drand
+  relay. Every Stellar and Bitcoin source's identity is checked before its first read
+  (section 10.2, step 0). A drand relay has no identity read: every read names its chain by
+  the pinned chain hash, in the path of the call (section 10.4), and the read method
+  compares bytes for that pinned chain. Regtest has no default. The compiled-in drand relays
+  of `mainnet` are `https://api.drand.sh`, `https://api2.drand.sh`, `https://api3.drand.sh`
+  and `https://drand.cloudflare.com`, and those of `testnet` are
+  `https://pl-us.testnet.drand.sh` and `https://pl-eu.testnet.drand.sh`, each network's in
+  that order under the policy `first` (below), unless the operator configures that network's
+  sources. Only a verifier of the read method reads a drand relay (section 6.5). A verifier
+  MUST NOT let a document select a source.
 - **Several sources for one network:** an operator MAY configure more than one source for a
-  Stellar or Bitcoin network, in an order, with a source policy, so that a cautious
+  Stellar, Bitcoin or drand network, in an order, with a source policy, so that a cautious
   verifier checks what it reads against more than one server. The policy is `first`,
   `at_least n`, with n from 1 to the number of those sources, or `all`, which is
   `at_least` the number of sources. A network with no such configuration has one source, as
-  above, under the policy `first`. Each source has its own identity read (section 10.2,
-  step 0), every CHAIN and SOURCES row that reads the network is made once for each source,
-  and section 10.4 combines their outcomes under the policy. Only the operator sets a
-  network's sources and its policy, and a verifier MUST NOT take either from the document.
-  NIST's Randomness Beacon is one source.
+  above, under the policy `first`, and a drand network with none has its compiled-in
+  relays, in their order, under `first`. Each Stellar and Bitcoin source has its own
+  identity read (section 10.2, step 0), every CHAIN and SOURCES row that reads the network
+  is made once for each source, and section 10.4 combines their outcomes under the policy.
+  Only the operator sets a network's sources and its policy, and a verifier MUST NOT take
+  either from the document. NIST's Randomness Beacon is one source.
 - **Which pin a source serves:** a source serves every pin of its chain whose network its
   identity read shows. A source that gives its chain's production value serves the pins
   of that chain's production network, and one that does not serves the chain's other
@@ -1390,7 +1543,9 @@ The pins are a verifier's trust policy, and each is published as a file under `s
   verifier's order of its source options serves it. Of two sources configured for no
   network whose identity reads show the same network, likewise only the first serves that
   network's pins. No compiled-in default is read in such a source's place, so an outage is
-  never `configuration_error` (section 10.2, step 0).
+  never `configuration_error` (section 10.2, step 0). A drand relay, which has no identity
+  read, serves the drand network it is configured for: each compiled-in relay its network
+  above, and each relay the operator configures the network the operator names for it.
 
 | Constant | Value |
 |---|---|
@@ -1427,17 +1582,19 @@ There are no clock tolerances.
 `staging` they are the networks those environments of Truestamp's commit to and read
 entropy from: they commit to Stellar `testnet` and Bitcoin `regtest`, and read Bitcoin
 entropy from `mainnet`, so their Bitcoin entropy pin differs from their Bitcoin commitment
-pin. Under `test` they are the networks of the modeled chains the sound proofs of section
-13.3 are cut from, so a vector checks under the defaults. Truestamp's own test builds, which
+pin, and read drand entropy from `mainnet`. Under `test` they are the networks of the
+modeled chains the sound proofs of section 13.3 are cut from, and drand `testnet`, whose
+real rounds those proofs carry, so a vector checks under the defaults. drand has an entropy
+pin in every row and a commitment pin in none (above). Truestamp's own test builds, which
 read Bitcoin entropy from `mainnet`, set their pins through their own configuration, as an
 operator pin (below).
 
 | E_v | Commitment pins | Entropy pins |
 |---|---|---|
-| `prod` | Stellar `public`, Bitcoin `mainnet` | Stellar `public`, Bitcoin `mainnet` |
-| `dev` | Stellar `testnet`, Bitcoin `regtest` | Stellar `testnet`, Bitcoin `mainnet` |
-| `staging` | Stellar `testnet`, Bitcoin `regtest` | Stellar `testnet`, Bitcoin `mainnet` |
-| `test` | Stellar `testnet`, Bitcoin `regtest` | Stellar `testnet`, Bitcoin `regtest` |
+| `prod` | Stellar `public`, Bitcoin `mainnet` | Stellar `public`, Bitcoin `mainnet`, drand `mainnet` |
+| `dev` | Stellar `testnet`, Bitcoin `regtest` | Stellar `testnet`, Bitcoin `mainnet`, drand `mainnet` |
+| `staging` | Stellar `testnet`, Bitcoin `regtest` | Stellar `testnet`, Bitcoin `mainnet`, drand `mainnet` |
+| `test` | Stellar `testnet`, Bitcoin `regtest` | Stellar `testnet`, Bitcoin `regtest`, drand `testnet` |
 
 - At CONFIGURATION a verifier takes the row for E_v as its pins (section 10.2, step 0).
 - An operator MAY pin a network in place of a default, through whatever configuration the
@@ -1455,11 +1612,12 @@ operator pin (below).
 | `constants.json` | the constants above, except SMALL_ORDER_KEYS, which has a file of its own |
 | `small-order-keys.json` | SMALL_ORDER_KEYS in hex, with each point's order |
 | `encodings.json` | the pattern classes of section 2.4 |
-| `networks.json` | the network names of each chain |
-| `network-pins.json` | the default network pins of each E_v, the table above, as `{<E_v>: {commitment, entropy}}`, each an object from the chain's or the source's name to its network, as a case's `networks` (section 13.2) |
+| `networks.json` | the network names of each chain: Stellar's, Bitcoin's and drand's |
+| `drand-chains.json` | the drand chain of each drand network (section 6.5), as `{<network>: {beacon_id, chain_hash, genesis_seed, genesis_time, period, public_key, scheme}}`: `beacon_id` and `scheme` ASCII strings, `genesis_time` and `period` integers, and the rest lowercase hex, `chain_hash` and `genesis_seed` of 32 bytes and `public_key` of 96 |
+| `network-pins.json` | the default network pins of each E_v, the table above, as `{<E_v>: {commitment, entropy}}`, each an object from the chain's or the source's name to its network, as a case's `networks` (section 13.2); `commitment` names Stellar and Bitcoin, and `entropy` names Stellar, Bitcoin and drand |
 | `value-classes.json` | the value classes of section 3.7, by JSON Pointer pattern |
 | `schema.json` | the closed schema of the envelope and of every type |
-| `constructions/c0d70826d7501d5089184d1947bad3dcc33c3172269d425f16fc0025ed07df49.json` | the text of section 7.3, as its exact JCS bytes |
+| `constructions/cc0cc252b89ae7bceb9c8a69b42544b828e4f0171ffe2868641d1e0e09bef377.json` | the text of section 7.3, as its exact JCS bytes |
 | `keyring.production.json` | the compiled pin of section 8.3, a keyring in the form of section 10.2, step 0 |
 | `keys.nonproduction.json` | the public keys of the dev, test and staging environments, as `{keys}`, one object per key: `{environment, key_id, public_key}`, with `public_key` a B64U32 and `key_id` its key id |
 | `reason-codes.json` | the table of section 12.1, one object per row, in the table's order, with `sub_reasons` on the rows of `malformed_json` and `invalid_envelope` (section 12.1) |
@@ -1567,7 +1725,7 @@ A verifier runs these steps in order. Section 12.1 lists the codes each step can
 | 6 | SIGNATURE | V under K, over `proof_hash` |
 | 7 | SHAPE | `format`, `version`, the schema, the checks the schema cannot make, and `constructions` |
 | 8 | POLICY | every `network`, against the pins |
-| 9 | DERIVE | every recomputation and every link, offline |
+| 9 | DERIVE | every recomputation and every link, and under the signature method each drand signature, offline |
 | 10 | CHAIN | the chain reads of section 10.4, then KEY_EVENT_COMMITMENT |
 | 11 | SOURCES | the entropy reads of section 10.4 |
 | 12 | WINDOW | the submission window of section 11 |
@@ -1586,7 +1744,7 @@ member of the proof.
   reports no row: the row of the check that failed on that input already explains it.
 - Rows are in step order. Within a step, they are in the document order of their parts, a
   null part first. Rows that share a part keep the order of their checks: in DERIVE, the
-  order of its parts (a) to (e) and of each table's rows, with LINK_INCLUSION's root rows
+  order of its parts (a) to (f) and of each table's rows, with LINK_INCLUSION's root rows
   at one `merkle_root` in the document order of their inclusion proofs. The one exception
   is KEY_EVENT_COMMITMENT, which ends CHAIN (section 10.3).
 - A step's code is that of its first failing row, and the run's code is that of its first
@@ -1637,6 +1795,9 @@ be an object with exactly `active` (a boolean), `key_id` (KID), `public_key` (B6
 
 A verifier makes exactly these load checks.
 
+The verifier also loads the drand pins of `spec/drand-chains.json` here, and each network's
+MUST pass the checks of section 6.5 (loading the pins), whichever method the verifier uses.
+
 In an online run, the verifier MUST confirm here, before the file is read, the network of
 every Stellar and Bitcoin source that serves a commitment pin or an entropy pin, whether a
 compiled-in default or one the operator pinned, and each of a network's several sources
@@ -1651,6 +1812,8 @@ compiled-in default or one the operator pinned, and each of a network's several 
 - a source pinned to any other network MUST NOT give its chain's production value. No test
   network's value is pinned.
 
+A drand relay has no identity read (section 9), and nothing is read from it here.
+
 An identity read is always made live, to that source, and is never answered from a cache.
 An identity read that gets no usable answer (section 10.4) makes that source's outcome
 `skip source_unreachable` for each row it serves, and the verifier reads nothing else from
@@ -1663,8 +1826,10 @@ Each of these is `configuration_error`:
 - a keyring file or a configured keyring that fails a load check above;
 - a run whose E_v is not `prod`, that is not keyless and that has no keyring source
   (section 6.4);
+- drand pins that fail a check of section 6.5 (loading the pins);
 - an online run that pins a network, as a commitment pin or an entropy pin, with neither a
-  compiled-in default nor an operator-pinned source for it;
+  compiled-in default nor an operator-pinned source for it, other than the drand entropy pin
+  of a verifier of the signature method, which reads no drand relay;
 - a source whose identity read gives a value the rules above forbid, whatever the source
   policy and whatever the network's other sources give;
 - a source policy `at_least n` whose n is 0 or above the number of its network's sources
@@ -1760,8 +1925,9 @@ verifier's pin, else `network_mismatch` at that `network`:
 
 - in each commitment entry, at `/commitments` and `/signing_key_event/commitments`, the
   commitment pin for its chain;
-- in each Stellar or Bitcoin entropy object, at `/subject/entropy`, `/witnesses/entropy_X`
-  and `/observations/entropy_X/entropy`, the entropy pin for its source;
+- in each Stellar, Bitcoin or drand entropy object, at `/subject/entropy`,
+  `/witnesses/entropy_X` and `/observations/entropy_X/entropy`, the entropy pin for its
+  source;
 - in each `metadata.genesis.bitcoin`, at any block position, the Bitcoin commitment pin.
 
 Each comparison reports one row. A proof that passed SHAPE carries every `network` member
@@ -1770,8 +1936,9 @@ failure here does not end the run: DERIVE still runs, and the external gate stay
 
 **9. DERIVE**, offline, in every run that reaches it. It recomputes each value that the
 constructions text (section 7.3) defines from the preimage P carries, compares it with the
-value P carries for it, and checks every link (section 10.3). It makes every check and
-does not stop at a failure. A mismatch is `derivation_mismatch` unless its check names
+value P carries for it, checks every link (section 10.3), and under the signature method
+checks each drand signature (section 6.5). It makes every check and does not stop at a
+failure. A mismatch is `derivation_mismatch` unless its check names
 another code. A failing row's `values` hold the constructions row that defines the value,
 the declared value and the recomputed value, and each row whose part is a CHECKED value,
 other than a row of LINK_HEAD, LINK_KEY_EVENT or LINK_CHAIN_ORDER, also gives a trace row
@@ -1780,8 +1947,8 @@ other than a row of LINK_HEAD, LINK_KEY_EVENT or LINK_CHAIN_ORDER, also gives a 
 Below, B is each block node P carries (`/block`, `/witnesses/block`,
 `/signing_key_event/block`); N is each commitment entry (`/commitments/C` and
 `/signing_key_event/commitments/C`, where C is `bitcoin` or `stellar`); and in
-`/observations/entropy_X` and `/witnesses/entropy_X`, X is a source, `nist`, `stellar` or
-`bitcoin`, for each such member P carries.
+`/observations/entropy_X` and `/witnesses/entropy_X`, X is a source, `nist`, `stellar`,
+`bitcoin` or `drand`, for each such member P carries.
 
 (a) **Subject hashes.** Each recomputed hash MUST equal the value at its part.
 
@@ -1871,6 +2038,23 @@ rev(SHA-256d(header)), read as a big-endian integer, is above the target.
 (e) **Links.** LINK_INCLUSION at both tree levels, LINK_WITNESS, LINK_HEAD, LINK_KEY_EVENT
 and LINK_CHAIN_ORDER, as section 10.3 says.
 
+(f) **drand signatures**, under the signature method only (section 6.5). For each drand
+entropy object E that P carries, at `/subject/entropy`, `/witnesses/entropy_drand` or
+`/observations/entropy_drand/entropy`, whether or not its `entropy_hash` or LINK_WITNESS
+row passed, as every check of DERIVE is made:
+
+| Check | Part | Code | Row of 7.3 |
+|---|---|---|---|
+| DrandVerify(K_d, E`/payload/round`, E`/payload/signature`) passes, with K_d the public key of the chain the verifier's drand entropy pin names, whatever E`/network` says | E`/payload/signature` | `drand_signature_invalid` | `drand` |
+
+The row's `values` give the chain's hash and, when it passes, its candidate, `{basis,
+instant}` with the basis `drand_round_signed` and the round time of E`/payload/round` as the
+instant (sections 6.5 and 11.2), and when it fails, the declared `signature` and the step of
+DrandVerify that refused it. Its part is a PREIMAGE value, so it gives no trace row (section
+10.6). The row's place among the rows of DERIVE is that of its part in document order, as
+for every row: it shares its part with no other check. Under the read method, DERIVE
+reports no such row, and SOURCES checks the object instead (section 10.4).
+
 **The external gate.** Steps 10 and 11 read chains and sources. The gate is decided once,
 when DERIVE ends: it is open when the caller did not ask for an offline run and no row so
 far is `fail`. When it is open, both steps run, and a failure at CHAIN does not close it
@@ -1885,8 +2069,9 @@ that P carries. A read that contradicts the proof is `chain_mismatch`, and a rea
 settles nothing is a skip. CHAIN ends with the KEY_EVENT_COMMITMENT row (section 10.3).
 
 **11. SOURCES**, online. The entropy reads of section 10.4, for `/subject/entropy`, each
-`/witnesses/entropy_X` and each `/observations/entropy_X/entropy`. A read that contradicts
-the proof is `entropy_mismatch`.
+`/witnesses/entropy_X` and each `/observations/entropy_X/entropy`, but a drand object under
+the signature method, which DERIVE has checked (step 9 (f)). A read that contradicts the
+proof is `entropy_mismatch`.
 
 **12. WINDOW.** The submission window, drawn and reported as section 11 says.
 
@@ -2062,7 +2247,8 @@ key came from. They state provenance, never attribution, and never feed the wind
 ### 10.4 Chain and source reads
 
 CHAIN (step 10) reads Stellar and Bitcoin for the commitment entries and `genesis.bitcoin`,
-and SOURCES (step 11) reads NIST, Stellar and Bitcoin for the entropy objects. After
+and SOURCES (step 11) reads NIST, Stellar, Bitcoin and, under the read method of section
+6.5, drand for the entropy objects. After
 CONFIGURATION, they are the only steps that read anything outside the document, and they
 run only when the external gate of section 10.2 is open. A row's outcome is written as its
 status and its code, as in `skip offline` (section 10.5).
@@ -2075,7 +2261,9 @@ read (section 10.2):
   for `genesis.bitcoin`, those of its Bitcoin commitment pin;
 - for a Stellar or Bitcoin entropy object, the sources of the verifier's entropy pin for
   that source, whose network can differ from the commitment pin of the same chain;
-- for a NIST entropy object, NIST's Randomness Beacon.
+- for a NIST entropy object, NIST's Randomness Beacon;
+- for a drand entropy object under the read method, the relays of the verifier's drand
+  entropy pin (section 9), each asked for the round by the pinned chain's hash.
 
 A network has one source unless the operator gave it several (section 9), and the rules
 below are those of one source; with several, each source is read on its own and the
@@ -2120,15 +2308,15 @@ source's answers carry one.
 
 **Caches.** Every not-found answer MUST come from a live read, never from a cache. A found
 answer MAY come from a cache of answers read on the same chain and network, and only when
-the answer can no longer change: a read by hash, by Stellar ledger sequence or by NIST
-pulse index. The best-chain Bitcoin block at a height g MAY come from a cache only if it was
-read while the source's tip was at least g + BITCOIN_FINALITY. The Stellar root, the
-Bitcoin tip and every identity read (section 10.2, step 0) are always read live. A verifier
-MAY use one answer for every row of a run that needs the same read of the same source. Each
-source's answers are its own: an answer read from one source MUST NOT stand as another
-source's, whether from a cache or from a read of the same run. These rules apply alike on
-every network. A test network that resets can leave a cached answer stale; proofs on a
-test network are for testing only.
+the answer can no longer change: a read by hash, by Stellar ledger sequence, by NIST
+pulse index or by drand round. The best-chain Bitcoin block at a height g MAY come from a
+cache only if it was read while the source's tip was at least g + BITCOIN_FINALITY. The
+Stellar root, the Bitcoin tip and every identity read (section 10.2, step 0) are always read
+live. A verifier MAY use one answer for every row of a run that needs the same read of the
+same source. Each source's answers are its own: an answer read from one source MUST NOT
+stand as another source's, whether from a cache or from a read of the same run. These rules
+apply alike on every network. A test network that resets can leave a cached answer stale;
+proofs on a test network are for testing only.
 
 **Stellar commitment entries.** For each entry at `/commitments/stellar` and
 `/signing_key_event/commitments/stellar`, with L its `ledger`:
@@ -2186,15 +2374,25 @@ or compared, and the read gives no edge.
 **Entropy objects.** SOURCES reads each entropy object whose `entropy_hash` the verifier
 recomputed and matched at DERIVE: `/subject/entropy` in an entropy proof, each
 `/witnesses/entropy_X` in an item proof, and each `/observations/entropy_X/entropy` in a
-beacon proof.
+beacon proof. A drand object is read only under the read method; under the signature
+method, SOURCES makes no drand read and reports no row for it, and DERIVE has checked it
+(section 10.2, step 9 (f)).
 
 | Source | Read | If found, these MUST equal what was read, or `entropy_mismatch` | Candidate for the submitted-after edge | If not found |
 |---|---|---|---|---|
 | NIST | the pulse at `chainIndex` and `pulseIndex` | `outputValue`, `timeStamp` | the `timeStamp` read | `skip not_held_by_source` |
 | Stellar | the ledger whose sequence is `sequence` | `hash`, `closed_at` | the `closed_at` read | `skip not_yet_indexed` if `sequence` > latest - STELLAR_INDEX_MARGIN, with latest from a live read of the source's root; otherwise `skip not_held_by_source` |
 | Bitcoin | the block whose hash is `hash` | `height`, and `time` against the header's nTime | that block's median time past | `skip not_held_by_source` |
+| drand, under the read method | the round `round` of the chain the drand entropy pin names | `signature`, byte for byte | the round time of `round` (section 6.5), computed from the chain's pins once the read is found and equal | `skip not_held_by_source` |
 
-- Hashes compare as the bytes they spell, and times as instants.
+- Hashes compare as the bytes they spell, and times as instants. A drand `signature`
+  compares as the 48 bytes it spells, so a second spelling of a point, which a relay never
+  serves, differs.
+- A drand round is the same on every relay of its chain, so relays never legitimately
+  differ on it. A relay that has not yet produced the round, or does not hold it, answers
+  not found. An answer for another round than the one asked is no usable answer: a relay
+  of the v2 API answers round 0 with its latest round, and the schema keeps `round` above
+  0 (section 3.5).
 - The Bitcoin block need not be on the best chain. An honest witness can come from a block
   that was later orphaned. That block was still mined after the blocks before it, so its
   median time past is still a sound candidate, and a source that no longer holds it gives
@@ -2242,11 +2440,13 @@ sound one fail: it can only keep the row from passing, and the row says why. Und
 `at_least n` with n of 2 or more, no one source can do either.
 
 **Rows.** CHAIN gives one row for each commitment entry and each `genesis.bitcoin`, and
-SOURCES one row for each entropy object, whether or not a read was made. Each row's part is
+SOURCES one row for each entropy object, but a drand object under the signature method,
+whether or not a read was made. Each row's part is
 the pointer of its entry or object, and the rows are in the order of section 10.2, CHAIN
 ending with the KEY_EVENT_COMMITMENT row of section 10.3. A row passes only when every check
 its rule lists held on answers this run obtained, and, for a top-level entry or an entropy
-object, when its candidate was read. A read for a candidate that gives no answer leaves the
+object, when its candidate was read, or, for a drand object, computed from the round the
+read confirmed. A read for a candidate that gives no answer leaves the
 row `skip` with that read's code. A read that answers not found where the rules above give
 no outcome for that answer, such as a candidate read or a read at a height the tip covers,
 leaves the row `skip not_held_by_source`, and its `values` name the read: absence is no
@@ -2290,14 +2490,17 @@ object in `outcomes`.
   and on a CHAIN POINTER through POLICY and LINK_CHAIN_ORDER;
 - reports each CHAIN and SOURCES row as `skip offline`, whose message names the read that
   would confirm it, unless a row before CHAIN failed (section 10.2, the external gate);
-- draws no edge, so the submitted-before edge is not established, and a run attributed to
-  Truestamp ends `internally-consistent`, never `verified` (section 10.5).
+- draws no edge from a read, so the submitted-before edge is not established, and a run
+  attributed to Truestamp ends `internally-consistent`, never `verified` (section 10.5);
+- under the signature method, still checks each drand signature at DERIVE, and draws the
+  submitted-after edge from the drand rows that pass (section 11.2).
 
 Offline checks cannot tell real chain evidence from made-up evidence. A Bitcoin header that
 meets only its own target costs almost nothing to make, and a Stellar entry's memo is
 unknown until it is read (section 5.4). So a CHAIN POINTER, and a PREIMAGE value that
 SOURCES compares, support a CHAIN or SOURCES pass, or an edge, only after a read
-(section 3.7):
+(section 3.7), but for a drand object under the signature method, whose signature binds
+its round to the pinned key with no read:
 
 | Values | Used offline by | Support a pass or an edge |
 |---|---|---|
@@ -2307,6 +2510,7 @@ SOURCES compares, support a CHAIN or SOURCES pass, or an edge, only after a read
 | `genesis.bitcoin` (CHAIN POINTER) | POLICY, which compares its `network` with the pin | only after the read of the best-chain block at its `height` |
 | NIST `chainIndex` and `pulseIndex`, Stellar `sequence`, Bitcoin entropy `hash` (CHAIN POINTER) | LINK_CHAIN_ORDER, which uses a Stellar `sequence` | only after the SOURCES read they select |
 | NIST `outputValue` and `timeStamp`, Stellar `hash` and `closed_at`, Bitcoin entropy `height` and `time` (PREIMAGE) | DERIVE, as inputs to `entropy_hash`; LINK_CHAIN_ORDER, which uses a Bitcoin entropy `height` | only after the SOURCES read they are compared with |
+| drand `round` (CHAIN POINTER) and `signature` (PREIMAGE) | DERIVE, as inputs to `entropy_hash` and, under the signature method, to DrandVerify (section 6.5) | under the signature method, once DrandVerify passes, offline or online; under the read method, only after the SOURCES read of the round |
 
 **Common sources (informative).** Each read above on the servers section 9 names:
 
@@ -2321,6 +2525,7 @@ SOURCES compares, support a CHAIN or SOURCES pass, or an edge, only after a read
 | the hash of the best-chain block at a height | Esplora `GET /block-height/<height>`; Bitcoin Core `getblockhash` |
 | a Bitcoin block by its hash | Esplora `GET /block/<hash>`: `height`, `timestamp`, `tx_count`, `mediantime`; Bitcoin Core `getblockheader`: `height`, `time`, `nTx`, `mediantime` |
 | a NIST pulse | `GET https://beacon.nist.gov/beacon/2.0/chain/<chainIndex>/pulse/<pulseIndex>`: `pulse.outputValue`, `pulse.timeStamp` |
+| a drand round (read method) | `GET <relay>/v2/chains/<chain_hash>/rounds/<round>`, or `GET <relay>/<chain_hash>/public/<round>`, with the pinned chain's hash: `round`, `signature`; a relay answers a round it has not yet produced with HTTP 425, which is not found. Of the compiled-in relays of section 9, `https://drand.cloudflare.com` serves only the second form |
 
 ### 10.5 Verdict and report
 
@@ -2367,9 +2572,10 @@ Section 10.2 fixes which rows a run reports, their parts and their order.
 
 **Coverage.** The rows show what the run confirmed, what it did not, and why. Once SHAPE
 has passed, every commitment entry, `genesis.bitcoin` and entropy object the proof carries
-has its own CHAIN or SOURCES row (section 10.4): a read that was not made is a `skip` row
-with its code, never a missing row. The trace holds a row for each DERIVE row whose part
-is a CHECKED value, other than the link rows section 10.6 leaves out.
+has its own CHAIN or SOURCES row (section 10.4), but a drand object under the signature
+method, whose row is its DERIVE row (section 10.2, step 9 (f)): a read that was not made is
+a `skip` row with its code, never a missing row. The trace holds a row for each DERIVE row
+whose part is a CHECKED value, other than the link rows section 10.6 leaves out.
 
 **Attribution.** A report's `attribution` says whose key signed the proof, as far as this
 run can tell (section 8):
@@ -2454,7 +2660,8 @@ test for each:
    value it declares: each walk starts from a recomputed hash (section 5.3); each link, and
    each chain read, compares recomputed values, such as the recomputed `epoch_hash` or
    `header_hash`; key binding reads no carried key id; and the window takes only instants
-   read in this run.
+   read in this run, and drand round times computed in this run from the pins for a round
+   whose check passed (section 6.5).
 5. PINNED values are compared with their pins before anything uses them.
 6. No value the proof carries is ever an edge (section 11).
 7. A key-history row, LINK_KEY_EVENT or KEY_EVENT_COMMITMENT (section 10.3), passes only
@@ -2494,13 +2701,15 @@ compares traces as section 13.1 says.
 
 The submission window places a subject's submission after the submitted-after edge and
 before the submitted-before edge. A verifier draws both edges at WINDOW (step 12), as a
-fixed function of the reads it made in this run (section 10.4), over values it recomputed.
+fixed function of the reads it made in this run (section 10.4) and, under the signature
+method, of the drand signatures it verified (section 6.5), over values it recomputed.
 A proof never declares a window, and no time it carries is an edge: not `header_time`, not
 an entropy payload's `timeStamp`, `closed_at` or `time`, not the time inside an id, and not
 `claims.timestamp`. An edge is always a value read in this run, even where SOURCES found
-the carried value equal to it. The block at `/witnesses/block` gives neither edge, since no
-chain or source holds its time. The verifier's clock is compared with nothing; it only
-stamps `fetched_at`.
+the carried value equal to it, or the round time of a drand round, which this run computes
+from the pins of section 9 for a round whose signature it verified or read (section 6.5).
+The block at `/witnesses/block` gives neither edge, since no chain or source holds its time.
+The verifier's clock is compared with nothing; it only stamps `fetched_at`.
 
 ### 11.1 The submitted-before edge
 
@@ -2540,16 +2749,22 @@ its window.
 Item, entropy and beacon proofs can have a submitted-after edge. A block proof has none,
 and its report says so. The candidates come from the SOURCES rows that passed, for entropy
 objects whose `entropy_hash` the verifier recomputed and matched, and which it read again
-from their source and found equal: an item's witnesses, an entropy proof's subject, and a
-beacon's observations. The edge is the latest of them. Of two candidates at the same
-instant, the edge is the first in the order of their rows (section 10.2). As in section
-11.1, a row read from several sources gives the one candidate its counted sources share.
+from their source and found equal, and, under the signature method, from the DERIVE rows of
+drand signatures that passed (section 10.2, step 9 (f)): an item's witnesses, an entropy
+proof's subject, and a beacon's observations. A drand row of DERIVE gives its candidate
+offline too, so an offline run under the signature method can establish the submitted-after
+edge; it never establishes the submitted-before edge (section 10.4). The edge is the latest
+of them. Of two candidates at the same instant, the edge is the first in the order of their
+rows (section 10.2). As in section 11.1, a row read from several sources gives the one
+candidate its counted sources share.
 
 | Source | Candidate | `basis` | Stated assumption |
 |---|---|---|---|
 | NIST | the pulse's `timeStamp`, read | `nist_pulse_time_read` | NIST does not release outputValue before timeStamp |
 | Stellar | the ledger's `closed_at`, read | `stellar_ledger_close_read` | the network did not set the close time ahead of real time |
 | Bitcoin | the median time past of the witness block, read | `bitcoin_median_time_read` | at least 6 of the 11 header times ending at that block are honest |
+| drand, signature method | the round time of `round`, once its signature verified | `drand_round_signed` | fewer than a threshold of drand's nodes collude to sign a round before its time |
+| drand, read method | the round time of `round`, once a relay returned it with an equal signature | `drand_round_read` | the relay serves the round drand produced, and fewer than a threshold of drand's nodes collude to sign a round before its time |
 
 Each candidate holds on its own. No one could know an entropy value before its source
 published it, and the subject depends on that value: an item's record holds the value's
@@ -2557,7 +2772,9 @@ published it, and the subject depends on that value: an item's record holds the 
 value, and a beacon's block holds each observation as a leaf. The witness block and the 10
 blocks before it were all mined no later than the witness block. If at least 6 of their
 header times are honest, no later than when their blocks were mined, then the median is no
-later than the witness block.
+later than the witness block. A drand round's signature needs a threshold of the chain's
+nodes, which do not sign round n before its round time; unless a threshold of them collude,
+no one could compute the signature, and so the object's `entropy_hash`, before that time.
 
 The latest candidate is the tightest. An edge drawn from fewer candidates is earlier but
 still holds. An item with no entropy witness, and a beacon whose `observations` is empty,
@@ -2577,18 +2794,19 @@ WINDOW (step 12) gives the first of these rows that applies, with a null `part`:
 4. Otherwise, `pass`.
 
 The row's `values` give every candidate the run read, each edge that exists and, for each
-edge that does not, its reason: the `part` and code of each CHAIN or SOURCES row that could
-have given a candidate, a list that is empty when the proof carries none, as for a block
-proof's submitted-after edge. When that row is `pass` and the time inside the subject's
-`id` (`subject_id`, section 10.5) is later than the submitted-before edge, or earlier than
-the submitted-after edge, WINDOW adds one row, `info recorded_time_outside_window`, at the
-pointer of that `id`. The time is RECORDED, so the row informs and changes no label. The
-time inside an id is the leftmost 48 bits of the 16 bytes its 32 hex digits spell (its first
-12 hex digits, the hyphen skipped), an unsigned big-endian count of milliseconds since the
-Unix epoch (`unix_ts_ms`, RFC 9562 section 5.7); no other bit is a time.
+edge that does not, its reason: the `part` and code of each CHAIN or SOURCES row, or drand
+row of DERIVE, that could have given a candidate, a list that is empty when the proof
+carries none, as for a block proof's submitted-after edge. When that row is `pass` and the
+time inside the subject's `id` (`subject_id`, section 10.5) is later than the
+submitted-before edge, or earlier than the submitted-after edge, WINDOW adds one row, `info
+recorded_time_outside_window`, at the pointer of that `id`. The time is RECORDED, so the row
+informs and changes no label. The time inside an id is the leftmost 48 bits of the 16 bytes
+its 32 hex digits spell (its first 12 hex digits, the hyphen skipped), an unsigned
+big-endian count of milliseconds since the Unix epoch (`unix_ts_ms`, RFC 9562 section 5.7);
+no other bit is a time.
 
 Instants compare exactly, at the precision each source gives: milliseconds for NIST and
-for the time inside an id, and seconds for Stellar and Bitcoin.
+for the time inside an id, and seconds for Stellar, Bitcoin and drand.
 
 Absence never fails. An offline run, an unreachable source, history a source no longer
 holds, a pointer not yet indexed, a Bitcoin tip below `height` + 10, sources that disagree
@@ -2616,26 +2834,32 @@ operator can give the network a full-history Horizon after the default one, unde
   `{assumption, basis, cached, fetched_at, instant, part, source, sources}`. Both are null
   when the label is `failed` (section 10.5).
   - `assumption`: the stated assumption of its row in section 11.1 or 11.2;
-  - `basis`: `stellar_ledger_close_read`, `bitcoin_median_time_read` or
-    `nist_pulse_time_read`;
+  - `basis`: `stellar_ledger_close_read`, `bitcoin_median_time_read`,
+    `nist_pulse_time_read`, `drand_round_signed` or `drand_round_read`;
   - `cached`, `fetched_at` and `source`: whether the answer of the read that gave the edge
     came from a cache, when that read was made by the verifier's clock, and its source; for
-    an edge that rests on several sources, those of the first in `sources`;
+    an edge that rests on several sources, those of the first in `sources`; for an edge of
+    the basis `drand_round_signed`, which rests on no read, `cached` is false and
+    `fetched_at` and `source` are null;
   - `instant`: the edge, an RFC 3339 UTC time at its source's precision, written as a TIME
-    (section 2.4) for Stellar and Bitcoin and as a NISTTIME for NIST;
-  - `part`: the part of the CHAIN or SOURCES row whose read gave the edge, the commitment
-    entry or entropy object;
+    (section 2.4) for Stellar, Bitcoin and drand and as a NISTTIME for NIST;
+  - `part`: the part of the row that gave the edge: of a CHAIN or SOURCES row, the
+    commitment entry or entropy object, and of a drand row of DERIVE, the object's
+    `signature`;
   - `sources`: the sources the edge rests on, in the order of their network's sources, each
     `{cached, fetched_at, source}` for its read that gave the candidate: the one source
     whose outcome the row took under `first`, and under `at_least n` or `all` every source
     that passed, at least n (section 10.4). With one source, it is that source alone. The
     k-th is the source of the k-th object of the row's `outcomes` whose `status` is `pass`,
-    and so has that object's place in its network's order (section 10.4).
+    and so has that object's place in its network's order (section 10.4). For an edge of
+    the basis `drand_round_signed`, it is empty.
 - Every surface MUST draw the edges only from these two objects, captioned "Submitted
   after" and "Submitted before", and MUST NOT show a window for a run whose label is
   `failed`.
 - The edge names each source in `sources`: "read from <source> in this run" when its
-  `cached` is false, and otherwise "read from <source> at <fetched_at>". A <source> given by
+  `cached` is false, and otherwise "read from <source> at <fetched_at>". An edge of the
+  basis `drand_round_signed` names the chain instead: "signed by drand <network>, verified
+  in this run against its pinned key". A <source> given by
   its scheme, host and port alone (section 10.4) also names its place in its network's order
   when that network has several sources.
 - Every other time appears only under "Recorded by Truestamp, not confirmed in this run"
@@ -2681,11 +2905,11 @@ as compiled constants, with a test that they equal that file.
   never compared, and nothing depends on its wording.
 - The reasons Truestamp gives for declining to generate a proof are not reason codes.
 
-The table lists the codes in step order. 36 codes.
+The table lists the codes in step order. 37 codes.
 
 | Code | Step | Status | Meaning |
 |---|---|---|---|
-| `configuration_error` | CONFIGURATION | bare | a check of step 0 fails (section 10.2): a keyring file or configured keyring fails its load checks, a run whose environment is not `prod` is not keyless and has no keyring source (section 6.4), an online run pins a network it has no source for, a source's identity read gives a value step 0 forbids, or a source policy's n is 0 or above the number of its network's sources |
+| `configuration_error` | CONFIGURATION | bare | a check of step 0 fails (section 10.2): a keyring file or configured keyring fails its load checks, a run whose environment is not `prod` is not keyless and has no keyring source (section 6.4), an online run pins a network it has no source for, a source's identity read gives a value step 0 forbids, the drand chain pins fail their load checks (section 6.5), or a source policy's n is 0 or above the number of its network's sources |
 | `input_too_large` | READ | bare | the file is over MAX_READ_OCTETS |
 | `malformed_json` | PARSE | bare | the file breaks a parsing rule of section 10.1; `sub_reason` names the rule |
 | `invalid_envelope` | ENVELOPE | bare | the document is not exactly the envelope of section 3.1: a member missing or extra, `alg` other than the pin, K or V off its class, or K failing the checks of a key's bytes (section 6.2); `sub_reason` names the first check of section 10.2, step 3, that fails |
@@ -2701,6 +2925,7 @@ The table lists the codes in step order. 36 codes.
 | `network_mismatch` | POLICY | fail | a `network` differs from the verifier's pin for that chain or source |
 | `derivation_mismatch` | DERIVE | fail | a CHECKED value that no key-event check of section 10.3 covers differs from its recomputation (section 10.2, step 9): a record hash; a walk that fails or reaches another root; a `tree_size` that differs from its record's `leaf_count`; an `epoch_hash` that differs from the copy in the carried Bitcoin transaction; the hash a txoutproof matches, or a Bitcoin `transaction_hash`, `header_hash`, `header_merkle_root` or `header_time`; a LINK_WITNESS link |
 | `bitcoin_evidence_invalid` | DERIVE | fail | a `raw_transaction` or `txoutproof` that is not well formed, including a header hash above the target its own nBits encodes (section 10.2, step 9) |
+| `drand_signature_invalid` | DERIVE | fail | under the signature method, a drand entropy object's `signature` fails the check of section 6.5 under the pinned public key of the verifier's drand entropy pin |
 | `key_event_mismatch` | DERIVE | fail | a key event fails a check of section 10.3 (its ids, its position, its handover signature, or the checks of its `public_key`'s bytes), or the event at `/signing_key_event/block` does not introduce K (LINK_KEY_EVENT) |
 | `ordering_violation` | DERIVE | fail | LINK_HEAD or LINK_CHAIN_ORDER fails (section 10.3) |
 | `not_attributable` | DERIVE, CHAIN | info | on LINK_KEY_EVENT or KEY_EVENT_COMMITMENT, in place of `pass` when the attribution is not `truestamp` |
@@ -2712,7 +2937,7 @@ The table lists the codes in step order. 36 codes.
 | `chain_not_final` | CHAIN | skip | the Bitcoin tip is below `height` + BITCOIN_FINALITY |
 | `sources_disagree` | CHAIN, SOURCES | skip | sources of one network that reached a conclusive outcome conflict: one passes and another fails, or two pass with candidates at different instants (section 10.4); a source with no conclusive outcome never counts, and a disagreement is no failure |
 | `sources_incomplete` | CHAIN, SOURCES | skip | no conclusive outcomes conflict, but fewer sources reached one than the source policy asks for, and the sources did not all skip with one code (section 10.4) |
-| `entropy_mismatch` | SOURCES | fail | the pulse, ledger or block read differs from the entropy object |
+| `entropy_mismatch` | SOURCES | fail | the pulse, ledger, block or drand round read differs from the entropy object |
 | `window_not_established` | WINDOW | info | no submitted-before edge was drawn; `values` give the reason for each absent edge |
 | `window_inverted` | WINDOW | fail | the submitted-after edge is later than the submitted-before edge |
 | `recorded_time_outside_window` | WINDOW | info | the time in a subject's id lies outside an established window |
@@ -2756,6 +2981,15 @@ ended:
   `vectors/cases.json` that applies to it. Every offline case applies to every verifier. An
   online case applies to a verifier that makes the chain and source reads of section
   10.4.
+- **The two drand methods.** A verifier uses the signature method or the read method of
+  section 6.5 in every run. A case whose output differs between the methods, because its
+  proof carries a drand entropy object that a run reaching DERIVE checks, gives the
+  signature method's output as `expected` and the read method's as `expected_read`
+  (section 13.2). A verifier of the signature method compares its output with `expected`; a
+  verifier of the read method compares it with `expected_read` where the case has one, and
+  with `expected` otherwise. Only the signature method meets an offline case's
+  submitted-after edge drawn from a drand signature, and only the read method makes the
+  drand reads of an online case.
 - **The reference verifier** is the Elixir library `Truestamp.Verify`, in the repository
   truestamp-verify-ex. Its own tests run every case of a commit of this repository, each
   online case with the answers of its replay file, compute the agent-sufficiency test's
@@ -2772,8 +3006,12 @@ ended:
   one; each such case breaks one rule, so its `sub_reason` is fixed. Otherwise, the
   report's `label`, its `code` when the case's `expected` gives one, and its rows, each
   reduced to `(code, part, status, step)`, in order: all of them, passes and skips
-  included. For an online case, also each edge's instant and basis, or the edge's
-  absence; instants compare as instants (section 11.3), so `2026-09-26T01:48:00Z` and
+  included. For an online case, and for an offline case whose proof carries a drand entropy
+  object, also each edge's instant and basis, or the edge's absence. A proof carries a drand
+  entropy object when it holds an object whose `source` is `drand` at `/subject/entropy`, at
+  a member of `/witnesses` or at the `entropy` of a member of `/observations`, whatever else
+  it holds and wherever the run stops. Instants compare as instants (section 11.3), so
+  `2026-09-26T01:48:00Z` and
   `2026-09-26T01:48:00.000Z` are the same instant. Messages and `values` are never
   compared, and neither is an exit code, which each command-line verifier tests itself
   (section 12.2).
@@ -2785,14 +3023,15 @@ ended:
   case, and each code whose status is "bare" or `fail` has a single-defect case.
   `internal_error` has none: it marks a fault in the verifier, which no input causes in a
   conforming one.
-- **Citation.** A claim of conformance names the commit of this repository and the digest
-  of `MANIFEST.sha256` whose cases the verifier passed.
+- **Citation.** A claim of conformance names the commit of this repository, the digest of
+  `MANIFEST.sha256` whose cases the verifier passed, and the drand method it uses,
+  `signature` or `read` (section 6.5).
 - **Beyond the vectors.** Each of Truestamp's verifiers also has the tests that sections
-  3.9, 4, 7.2, 7.3, 10.6 and 12.1 name, and a test that its compiled constants, exit codes
-  and accepted constructions digests equal the files under `spec/`. `vectors/item-codes.json`
-  holds known answers, not conformance cases; a claim of conformance does not depend on it.
-  The agent-sufficiency test of section 7.4 is separate: it tests the constructions text,
-  not a verifier.
+  3.9, 4, 6.5, 7.2, 7.3, 10.6 and 12.1 name, and a test that its compiled constants, exit
+  codes and accepted constructions digests equal the files under `spec/`.
+  `vectors/item-codes.json` holds known answers, not conformance cases; a claim of
+  conformance does not depend on it. The agent-sufficiency test of section 7.4 is separate:
+  it tests the constructions text, not a verifier.
 
 ### 13.2 The vectors
 
@@ -2816,8 +3055,9 @@ holds:
 
 | Member | Holds |
 |---|---|
-| `config` | `environment`: the verifier's environment; `expected_hash`, OPTIONAL; `keyring`, OPTIONAL: `test` (`keyring.test.json`), `none` (keyless mode), `unavailable`, or the path of a keyring file, and absent when neither a keyring nor keyless mode is asked for; `networks`: `{commitment, entropy}`, the commitment pin per chain and the entropy pin per source, each an object from the chain's or the source's name to its network, which the case's run takes in place of the default pins of section 9; `online`, OPTIONAL: the path of a replay file under `corpus/replay/`; `sources`, OPTIONAL, only beside `online`: the several sources of each Stellar or Bitcoin network the case pins that has them (section 9), `{<chain>: {<network>: {policy, required, sources}}}`, where `sources` holds the names of that network's sources in their order, one or more, each an ASCII16 and no two the same, `policy` is `first`, `at_least` or `all`, and `required`, the n of `at_least n`, an INT from 1 to the number of sources, is present exactly when `policy` is `at_least`; a network it does not name has one source, under the policy `first` |
-| `expected` | for a bare rejection, which has no `label`, `code`, and `sub_reason` when the code has one; otherwise the report's `label` and `rows`, with `code`, the report's code, for a case whose point is which failing row decides it, `trace`, the path of a trace file, for a case that gives a sound proof's trace, and for an online case its two edges, `submitted_after` and `submitted_before`, each null or `{basis, instant}` (section 11.5) |
+| `config` | `environment`: the verifier's environment; `expected_hash`, OPTIONAL; `keyring`, OPTIONAL: `test` (`keyring.test.json`), `none` (keyless mode), `unavailable`, or the path of a keyring file, and absent when neither a keyring nor keyless mode is asked for; `networks`: `{commitment, entropy}`, the commitment pin per chain and the entropy pin per source, each an object from the chain's or the source's name to its network, which the case's run takes in place of the default pins of section 9; `online`, OPTIONAL: the path of a replay file under `corpus/replay/`; `sources`, OPTIONAL, only beside `online`: the several sources of each Stellar, Bitcoin or drand network the case pins that has them (section 9), `{<chain>: {<network>: {policy, required, sources}}}`, where `sources` holds the names of that network's sources in their order, one or more, each an ASCII16 and no two the same, `policy` is `first`, `at_least` or `all`, and `required`, the n of `at_least n`, an INT from 1 to the number of sources, is present exactly when `policy` is `at_least`; a network it does not name has one source, under the policy `first` |
+| `expected` | for a bare rejection, which has no `label`, `code`, and `sub_reason` when the code has one; otherwise the report's `label` and `rows`, with `code`, the report's code, for a case whose point is which failing row decides it, `trace`, the path of a trace file, for a case that gives a sound proof's trace, and for an online case, and an offline case whose proof carries a drand entropy object (section 13.1), its two edges, `submitted_after` and `submitted_before`, each null or `{basis, instant}` (section 11.5); a case's `expected` is the output of the signature method of section 6.5 |
+| `expected_read` | OPTIONAL: the read method's expected output (section 6.5), in the form of `expected`, present exactly when it differs from `expected` (section 13.1) |
 | `id` | a name unique in the file |
 | `proof` | the path of its proof |
 
@@ -2828,8 +3068,10 @@ Every path a case holds is relative to `vectors/`.
   file in place of the network. The replay file stands as the operator-pinned source for
   each chain and network it answers (below), or as each of the sources its `sources` names
   for one, so a case that pins such a network, `regtest` included, has a source for it
-  (section 10.2, step 0). An online case's replay holds the identity read of every source of
-  every Stellar and Bitcoin network the case pins, except a case whose point is a network
+  (section 10.2, step 0). It also stands as the one relay of the case's drand entropy pin,
+  or as each of the relays its `sources` names for that network, so an online case has a
+  relay for the read method. An online case's replay holds the identity read of every source
+  of every Stellar and Bitcoin network the case pins, except a case whose point is a network
   with no source, which is regtest.
 - A case whose keyring is `unavailable` is online and runs under `prod`, on an unmarked
   proof signed by VECTOR_KEY. The verifier is given no keyring option, and the replay fails
@@ -2861,6 +3103,7 @@ section 9, except the files under `jcs/`, which are their bytes:
 | `jcs/` | pairs of files, `<name>.input.json` and `<name>.output.json`: a JSON text whose value is within the value profile of section 10.1, and the exact bytes of JCS of that value, with no final newline. Among them are RFC 8785's own examples, quoted from its sections 3.2.2 and 3.2.3 and its appendix B (`rfc8785-example`, `rfc8785-sorting` and `rfc8785-numbers`, the last without the five values J5 refuses), the input of section 6.3, whose output is its M, the number forms of section 10.1, and member names that sort differently by UTF-16 code unit than by code point |
 | `ed25519.json` | an array of cases of Verify (section 6.2), each `{about, id, message, public_key, signature, step, verify}`: `message` is the 32 octets in hex, and the key and the signature are a B64U32 and a B64U64, both canonical, so step 1 passes; `verify` is `pass`, or `fail` with `step`, the first step that refuses it. Every key is in `spec/keys.nonproduction.json`, or fails a check of a key's bytes or step 4 |
 | `base64url.json` | an array of spellings of B64U32 and B64U64 (section 2.4), each `{class, octets, text}` for a canonical spelling, or `{class, refused, text}` for a spelling the class refuses, where `refused` names its flaw and, when a decoder that allows the flaw reads the spelling as the octets of a canonical one, `canonical` is that one |
+| `drand.json` | an array of cases of DrandVerify (section 6.5), each `{about, id, network, round, signature, step, verify}`: `network` names the chain of `spec/drand-chains.json` whose key the case uses, `round` is an INT of at least 1, and `signature` is 96 hex characters, so DRANDSIG and step 1 pass; `verify` is `pass`, or `fail` with `step`, the first step that refuses it. The cases that pass are real rounds of both pinned chains, as their relays serve them |
 | `bitcoin/` | real Bitcoin bytes, one transaction, merkleblock or header in each file, `<network>-<height>-<what>.json`, each `{about, block_hash, expected, height, hex, kind, network, source}`: the block it belongs to, where the bytes came from, and in `expected` what a parser concludes under section 10.2, step 9 (d) |
 | `replay/` | the replay file of each online case, `<id>.json`, where `<id>` is the id of a case that names it |
 
@@ -2881,18 +3124,18 @@ in place of the network. The file is an object whose one member, `reads`, is an 
 records `{answer, read}` and `{answer, read, source}`, no two with the same `read` and the
 same `source` or both without one, in an order that carries no meaning.
 
-- `read` names the read: `kind`; `network`, for a read of a Stellar or Bitcoin source; and
-  the read's parameters, each spelled as the proof spells the value it comes from. A
-  verifier finds its answer by building the same object.
+- `read` names the read: `kind`; `network`, for a read of a Stellar, Bitcoin or drand
+  source; and the read's parameters, each spelled as the proof spells the value it comes
+  from. A verifier finds its answer by building the same object.
 - `answer` is `{outcome, value}` with `outcome` `found`; `{outcome}` with `outcome`
   `not_found`; or `{outcome, reason}` with `outcome` `unreachable` (section 10.4), where
   `reason` is an ASCII128 that says why, such as an HTTP 429, and is informational only. A
   read of a source's identity, the Stellar root, the Bitcoin tip or the keyring is never
   `not_found`.
-- `source`, present in each record of a read of a Stellar or Bitcoin network that the case's
-  `sources` names and in no other record, is the name of the source that gives the answer,
-  one of that network's names there. A record without it answers for its network's one
-  source.
+- `source`, present in each record of a read of a Stellar, Bitcoin or drand network that the
+  case's `sources` names and in no other record, is the name of the source that gives the
+  answer, one of that network's names there. A record without it answers for its network's
+  one source.
 - A found answer's `value` holds exactly the fields that sections 10.2, step 0, and 10.4
   use for its kind of read. One record answers every use of its read, so its value holds
   every field any use of that kind needs. The table gives each parameter and each field
@@ -2909,6 +3152,7 @@ same `source` or both without one, in an order that carries no meaning.
 | `bitcoin_block_at_height` | `network`, `height` (INT) | `hash` (HEX64, of the best-chain block), `median_time_past` (INT), `transaction_count` (INT) |
 | `bitcoin_block` | `network`, `hash` (HEX64) | `height` (INT), `median_time_past` (INT), `time` (INT, the header's nTime) |
 | `nist_pulse` | `chainIndex` (INT), `pulseIndex` (INT) | `outputValue` (NISTHEX), `timeStamp` (NISTTIME) |
+| `drand_round` | `network`, `round` (INT) | `signature` (DRANDSIG) |
 | `keyring` | `url` (`https://<host>/.well-known/keyring.json`) | `keyring` (any JSON value the canonical form of section 9 can hold: the keyring read, which the load checks of section 10.2, step 0, then judge) |
 
 - `network` is a network of the read's chain in `spec/networks.json`. The `<host>` of a
@@ -2924,9 +3168,11 @@ same `source` or both without one, in an order that carries no meaning.
   and a verifier under an online case takes it from the replay (section 10.4).
 - Every read of an online case is answered from its file, and the file stands as the
   operator-pinned source for each Stellar or Bitcoin network whose identity read it holds,
-  or as each named source whose identity read it holds. It holds another read of a source
-  only when it holds that source's identity read, found with a value section 10.2, step 0,
-  allows, so a verifier that reads past a failed identity read finds no answer.
+  or as each named source whose identity read it holds, and as the relay or relays of the
+  case's drand entropy pin. It holds another read of a Stellar or Bitcoin source only when
+  it holds that source's identity read, found with a value section 10.2, step 0, allows, so
+  a verifier that reads past a failed identity read finds no answer. A drand relay has no
+  identity read, and its reads are held without one.
 - Under an online case a verifier makes only the reads of sections 10.2, step 0, and 10.4,
   and need not make every read its replay holds.
 - A read the file does not hold has no answer: the test that makes it fails.
@@ -2956,7 +3202,7 @@ again with its key, unless the case says it is not signed again. Its part is whe
 section 10 reports that check. Each class below says what its cases assert.
 
 - **Sound proofs.** Each sound proof passes offline with the keyring `test`: no row fails,
-  and the trace matches. Among them are an item with all three witnesses and both
+  and the trace matches. Among them are an item with all four witnesses and both
   chains, whose claims hold an md5 `hash`, a `timestamp`, a `nonce`, the numbers 37.7749,
   1e-7 and 5e-324, member names that sort differently by UTF-16 code unit than by code
   point (U+FF5A against U+1F600), and quotes and backslashes; a block proof of the genesis
@@ -2964,9 +3210,16 @@ section 10 reports that check. Each class below says what its cases assert.
   the rule of section 5.4); a proof whose `signing_key_event` block is a rotation with
   `previous_public_key`, `handover_signature` and Bitcoin evidence; a proof of an older
   item signed by the key a later rotation introduced, since no order between the key-event
-  block and `/block` is checked; a beacon with three observations and a beacon with none;
-  and a subject alone in its block, whose proof is
-  `{"leaf_index": 0, "path": [], "tree_size": 1}`.
+  block and `/block` is checked; an `entropy_drand` proof; a beacon with four observations
+  and a beacon with none; and a subject alone in its block, whose proof is
+  `{"leaf_index": 0, "path": [], "tree_size": 1}`. Every drand object in the vectors holds
+  a real round of drand `testnet` (quicknet-t), as its relays serve it, since no one can make
+  a drand signature without the chain's nodes, or a change to one whose effect on DrandVerify
+  is certain, such as a genuine round of drand `mainnet` in its place. A sound proof with a drand object passes under both methods:
+  under the signature method its drand row of DERIVE passes and its offline
+  submitted-after edge is that round's time, basis `drand_round_signed`, and under the read
+  method its drand row is `skip offline` at SOURCES and the edge is absent
+  (`expected_read`).
 - **Sameness.** Each sound proof re-indented, with CRLF line ends, a trailing newline,
   members reordered, strings escaped and `1.0` for an integer gives exactly the original's
   rows and trace (section 3.1). Each sound proof in the reference mode and in mode `none`
@@ -3034,7 +3287,9 @@ section 10 reports that check. Each class below says what its cases assert.
   at `/subject/record/id`; a `\n` escaped onto the end of any value of a pattern
   class in `proof` other than `environment`; a key id, a NIST `outputValue` and a
   `handover_signature` of the right length with one character off their classes (a
-  capital, a lowercase letter, and a last character that sets an unused bit); any OPTIONAL
+  capital, a lowercase letter, and a last character that sets an unused bit); a drand
+  `signature` with one capital letter, and one of 192 hex characters, as an uncompressed G1
+  point or a compressed G2 point is written; a drand `round` of 0; any OPTIONAL
   member other than `environment` as `null`; an observation whose source differs from its
   type or its name; `witnesses` names that differ from `witness_hashes`, one name fewer, one
   more, and as many but not the same; an extra member in a closed object whose name holds
@@ -3070,13 +3325,31 @@ section 10 reports that check. Each class below says what its cases assert.
   none needs a walk or a chain read to be rejected.
 - **POLICY.** One `network_mismatch` case for each `network` member: in each commitment
   entry at both positions, in each entropy object, and in `genesis.bitcoin`, each against
-  the case's pins. Under the default pins of `staging`, whose Bitcoin entropy pin differs
+  the case's pins. A drand object whose `network` is `mainnet` under the pin `testnet`, with
+  its real `testnet` round kept, fails POLICY alone under the signature method too, since
+  DrandVerify takes the key of the pin, never of the object's `network`. Under the default
+  pins of `staging`, whose Bitcoin entropy pin differs
   from its Bitcoin commitment pin, a `genesis.bitcoin` of `mainnet` fails and one of
   `regtest` passes, since it is compared with the commitment pin.
 - **Declared values.** One case for each CHECKED value that no key-event check of section
   10.3 covers: the value replaced fails `derivation_mismatch` at its own pointer. So do one
   character of `claims` changed, at `/subject/record/claims_hash`, and a beacon observation
   that is not a leaf of its block, at `/block/record/merkle_root`.
+- **drand signatures (section 6.5).** Under the signature method, each fails
+  `drand_signature_invalid` at the object's `signature`, at each position a drand object
+  can take, offline, and its `expected_read` gives the read method's rows, under which
+  nothing fails offline: DERIVE passes and the object's SOURCES row is `skip offline`.
+  Online, the read method would find the relay's signature different, `entropy_mismatch` at
+  SOURCES, as the drand case of the chain and source reads below shows. The cases: one bit
+  of the signature flipped; `round` one more and one less, with the signature kept; another
+  round's genuine signature; a
+  genuine round of drand `mainnet`, under the pin `testnet`, with its `network` set to
+  `testnet`; the identity, `c0` followed by 47 zero bytes; the compression flag cleared; the
+  infinity flag set beside a nonzero x; x at or above p, as x + p for a real signature's x
+  where that is below 2^381; an x for which x^3 + 4 is not a square; the sign flag inverted,
+  which is the negated point; and a point on the curve outside G1, the order-3 torsion
+  forgery. `vectors/corpus/drand.json` holds the same refusals, each with its step of
+  DrandVerify, beside real rounds of both chains that pass.
 - **Paths.** A `path` node changed, and a `leaf_index` changed so that the walk takes
   another route, each fail `derivation_mismatch` where the walk ends:
   `/block/record/merkle_root` for a subject or an observation, and the entry's
@@ -3156,12 +3429,17 @@ section 10 reports that check. Each class below says what its cases assert.
   source does not hold; `chain_mismatch` for a ledger it holds); a candidate read that
   answers not found (`not_held_by_source`); `source_unreachable` for an unreachable answer
   to each kind of read (the Stellar root, a Stellar transaction, a Stellar ledger, the
-  Bitcoin tip, a best-chain block at a height, a Bitcoin block by its hash and a NIST
-  pulse), and on every row a source serves when its identity read gets no usable answer; a
+  Bitcoin tip, a best-chain block at a height, a Bitcoin block by its hash, a NIST pulse and
+  a drand round), and on every row a source serves when its identity read gets no usable
+  answer; a
   Bitcoin tip below `height` (`not_yet_indexed`) and below `height` + BITCOIN_FINALITY
   (`chain_not_final`); a best-chain header hash or transaction count at `height` that
   differs, and a `genesis.bitcoin` header hash that differs (`chain_mismatch`); for each
-  entropy source, a value that differs (`entropy_mismatch`) and a value not found; and
+  entropy source, drand under the read method among them, a value that differs
+  (`entropy_mismatch`) and a value not found; a drand round found and equal, which passes
+  under the read method with the candidate of basis `drand_round_read`, while under the
+  signature method the same case makes no drand read and its DERIVE row gives the candidate
+  of basis `drand_round_signed`; and
   KEY_EVENT_COMMITMENT passing, giving `info not_attributable` when the run is not
   attributed to Truestamp, and failing or skipping with its first input's code. That an
   HTTP 429 or 503, an answer that does not parse, even in a member no read uses, and an
@@ -3179,24 +3457,28 @@ section 10 reports that check. Each class below says what its cases assert.
   three, two that conflict beside one that times out (`sources_disagree`); every source
   failing (`chain_mismatch`); one failing beside one that times out (`sources_incomplete`);
   every Bitcoin tip below `height` (`not_yet_indexed`); Bitcoin tips a block apart, both at
-  least `height` + BITCOIN_FINALITY, which pass; and an entropy ledger whose hash one source
-  gives otherwise (`sources_disagree` at SOURCES). Under `at_least 2` of three: two passing
-  beside one unreachable, which passes, and two failing beside one unreachable
-  (`chain_mismatch`). Under `first`: a first source whose transaction read is unreachable,
-  one that keeps less history and does not hold the ledgers, and one whose identity read is
-  unreachable, each followed by a source that passes; a first source that fails, which
-  settles the row, beside a second whose replay holds only its identity read; every source
-  unreachable (`source_unreachable`); and a tip below `height` on the first source and below
-  `height` + BITCOIN_FINALITY on the second (`sources_incomplete`). Every other online case
-  has one source for each network.
+  least `height` + BITCOIN_FINALITY, which pass; an entropy ledger whose hash one source
+  gives otherwise (`sources_disagree` at SOURCES); and, under the read method, two drand
+  relays, one of which answers another signature (`sources_disagree` at SOURCES). Under
+  `at_least 2` of three: two passing beside one unreachable, which passes, and two failing
+  beside one unreachable (`chain_mismatch`). Under `first`: a first source whose transaction
+  read is unreachable, one that keeps less history and does not hold the ledgers, and one
+  whose identity read is unreachable, each followed by a source that passes; a first source
+  that fails, which settles the row, beside a second whose replay holds only its identity
+  read; every source unreachable (`source_unreachable`); and a tip below `height` on the
+  first source and below `height` + BITCOIN_FINALITY on the second (`sources_incomplete`).
+  Every other online case has one source for each network.
 - **The window (section 11).** Online: both edges drawn, each case giving their instants
   and bases; the submitted-after edge later than the submitted-before edge
   (`window_inverted`), whose report, labelled `failed`, carries neither edge; the time in a
   subject's id outside an established window (`info recorded_time_outside_window`), once
   by 250 ms, an id time of 01:49:00.250 against a submitted-before edge of 01:49:00; two
   candidates at one instant for each edge, the first in row order giving it; and a block
-  proof, which has no submitted-after edge. Offline, every sound case gives
-  `info window_not_established`.
+  proof, which has no submitted-after edge; and an item whose drand witness gives the latest
+  candidate, so that its round time is the submitted-after edge under either method.
+  Offline, every sound case gives `info window_not_established`, and one whose proof
+  carries a drand object gives, under the signature method only, the submitted-after edge
+  of basis `drand_round_signed` beside an absent submitted-before edge.
 - **Gates.** After a failure at steps 4 to 6, or at SHAPE, each later step is one row
   `skip prior_failure` with part null. After a failure in POLICY or DERIVE, each online row
   is `skip prior_failure`.
@@ -3218,6 +3500,7 @@ gives KEY_EVENT_COMMITMENT a `pass`. Truestamp's own verifier and its CLI each t
 outcomes online with a key of their own, which exists only inside that test.
 
 **Networks.** No online case reads a production network: each proof's chain data are those
-of the modeled Stellar `testnet` and Bitcoin `regtest` chains, and a case that pins `public`
-or `mainnet` has its replay stand as that network's source (section 13.2). Section 10.4's
-rules are the same on every network, so the online cases cover them on each.
+of the modeled Stellar `testnet` and Bitcoin `regtest` chains, its drand rounds are real
+rounds of drand `testnet`, and a case that pins `public` or `mainnet` has its replay stand
+as that network's source (section 13.2). Section 10.4's rules are the same on every network,
+so the online cases cover them on each.

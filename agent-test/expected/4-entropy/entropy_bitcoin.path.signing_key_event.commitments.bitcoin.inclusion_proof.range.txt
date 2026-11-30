@@ -31,7 +31,7 @@
 /proof/subject/observation_hash bf9aced3870481ece7764c59bbcd80b13e43e6f042596a0aad6313be6a3b77c9
 /proof/subject/record/entropy_hash c5e73cea68aaf7999c859639b8b7816f356be9b40d0ff8304b9001377ae040ca
 /signature/value valid
-digest e40e8f35c8cb09827f89673aa044b1c2fa4d011bc32baa77d99b276f948d6f89
+digest 7ade0e9e665c48861b0fdf40a0f8d2ab7d8b0bca3f39628d5bbd6ee9411e8596
 environment test
 keyring match
 submitted_after none

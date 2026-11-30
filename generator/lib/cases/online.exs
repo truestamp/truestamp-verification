@@ -141,7 +141,7 @@ defmodule Generator.Cases.Online do
 
   @behaviour Generator.Cases.Class
 
-  alias Generator.{Case, Chain, Edit, Parse, Replay, Spec}
+  alias Generator.{Case, Chain, Drand, Edit, Parse, Replay, Spec}
   alias Generator.Replay.World
 
   @codes ~w(keyring_unavailable chain_mismatch source_unreachable not_held_by_source
@@ -173,6 +173,10 @@ defmodule Generator.Cases.Online do
   @b228 {"bitcoin_median_time_read", "2026-09-26T01:53:00Z"}
   @b232 {"bitcoin_median_time_read", "2026-09-26T01:57:00Z"}
 
+  # The round times of D0, drand testnet round 33,718,272, and of round 33,718,389.
+  @d0 "2026-09-26T01:45:09Z"
+  @d389 "2026-09-26T01:51:00Z"
+
   @impl true
   def codes, do: @codes
 
@@ -189,6 +193,7 @@ defmodule Generator.Cases.Online do
       unreachable_reads(sound, world),
       bitcoin(sound, world),
       entropy(sound, world),
+      drand(sound, world),
       key_event_commitment(sound, world),
       leaf_count(sound, world),
       window(sound, world),
@@ -619,6 +624,60 @@ defmodule Generator.Cases.Online do
     ]
   end
 
+  # Chain and source reads: a drand round, over entropy_drand, whose /block is h1, in E1, and
+  # whose one entropy object is D0, so that its submitted-after edge is D0's round time under
+  # either method of SPEC.md 6.5. The signature method makes no drand read: each case's output
+  # under it is that of the round found and equal. The read method reads the round from the
+  # replay, which stands as the relay of drand testnet.
+
+  defp drand(sound, world) do
+    %{proof: proof, path: path} = sound["entropy_drand"]
+    e = "/subject/entropy"
+
+    round =
+      {"drand_round",
+       %{"network" => "testnet", "round" => Edit.get(proof, e <> "/payload/round")}}
+
+    other = Drand.real!("testnet", Drand.d0() + 1)
+    signed = {{"drand_round_signed", @d0}, @s207}
+    read = {{"drand_round_read", @d0}, @s207}
+
+    absent = fn id, answer, code ->
+      passes(id, path,
+        replay: replay(world, proof, %{round => answer}),
+        edges: signed,
+        rows: [@kec_info],
+        read: [
+          defect: {:passes, [{"skip", code, e, "SOURCES"}]},
+          edges: {nil, elem(signed, 1)},
+          online_rows: [@kec_info, {"skip", code, e, "SOURCES"}]
+        ]
+      )
+    end
+
+    [
+      passes("reads-entropy-drand-found", path,
+        replay: replay(world, proof, %{}),
+        edges: signed,
+        rows: [@kec_info],
+        read: [edges: read]
+      ),
+      passes("reads-entropy-drand-signature_differs", path,
+        replay: replay(world, proof, %{round => &%{&1 | "signature" => other}}),
+        edges: signed,
+        rows: [@kec_info],
+        read: [
+          defect: {:fail, "entropy_mismatch", e, "SOURCES"},
+          label: "failed",
+          edges: {nil, nil},
+          online_rows: [@kec_info, {"fail", "entropy_mismatch", e, "SOURCES"}, @window_prior]
+        ]
+      ),
+      absent.("reads-entropy-drand-not_found", not_found(), "not_held_by_source"),
+      absent.("reads-unreachable-drand_round", unreachable("HTTP 503"), "source_unreachable")
+    ]
+  end
+
   # Chain and source reads: KEY_EVENT_COMMITMENT.
 
   defp key_event_commitment(sound, world) do
@@ -720,6 +779,19 @@ defmodule Generator.Cases.Online do
       )
       |> Edit.reitem()
 
+    # item-rotation-witness with its drand witness a later real round of drand testnet,
+    # 33,718,389, whose round time, 01:51:00, is after every other witness's candidate and
+    # before the time in its id, 01:51:30, with the hashes above its record made to agree, as
+    # above.
+    later_round = Drand.round_at("testnet", unix("2026-09-26T01:51:00Z"))
+    drand_witness = "/witnesses/entropy_drand/payload"
+
+    later_drand =
+      alone
+      |> Edit.put(drand_witness <> "/round", later_round)
+      |> Edit.put(drand_witness <> "/signature", Drand.real!("testnet", later_round))
+      |> Edit.rewitness("entropy_drand")
+
     [
       passes("window-established", item_path,
         replay: replay(world, item, %{}),
@@ -804,6 +876,22 @@ defmodule Generator.Cases.Online do
         edges: {@s222, {"stellar_ledger_close_read", "2026-09-26T01:49:00Z"}},
         rows: [@kec_info, outside]
       ),
+      # Its drand witness gives the latest candidate, so its round time is the submitted-after
+      # edge under either method of SPEC.md 6.5, by its basis. Impossible on a real chain as
+      # the case above is: the Stellar transaction keeps its hash and the replay answers it
+      # with the new epoch hash as its memo.
+      passes(
+        "window-drand_latest",
+        {:served, Case.sign(later_drand)},
+        replay:
+          replay(world, later_drand, %{
+            transaction(later_drand, @top_stellar) =>
+              &%{&1 | "memo" => Edit.get(later_drand, @top_stellar <> "/epoch/epoch_hash")}
+          }),
+        edges: {{"drand_round_signed", @d389}, @s267},
+        rows: [@kec_info],
+        read: [edges: {{"drand_round_read", @d389}, @s267}]
+      ),
       # The NIST pulse's instant, 01:48:00.000, and the ledger's, 01:48:00, are one instant at
       # different precisions, so the window has no width and is not inverted (SPEC.md 11.3).
       passes("window-edges_at_one_instant", nist_path,
@@ -841,7 +929,8 @@ defmodule Generator.Cases.Online do
     %{proof: beacon, path: beacon_path} = sound["beacon"]
     policy = "gates-online-policy"
 
-    skipped =
+    # Under the read method of SPEC.md 6.5 the item's drand witness has a SOURCES row too.
+    skipped = fn method ->
       for {part, step} <- [
             {@top_bitcoin, "CHAIN"},
             {@top_stellar, "CHAIN"},
@@ -849,11 +938,14 @@ defmodule Generator.Cases.Online do
             {@ske_stellar, "CHAIN"},
             {@ske, "CHAIN"},
             {"/witnesses/entropy_bitcoin", "SOURCES"},
+            {"/witnesses/entropy_drand", "SOURCES"},
             {"/witnesses/entropy_nist", "SOURCES"},
             {"/witnesses/entropy_stellar", "SOURCES"},
             {nil, "WINDOW"}
           ],
+          method == :read or part != "/witnesses/entropy_drand",
           do: {"skip", "prior_failure", part, step}
+    end
 
     [
       fails_one(
@@ -871,14 +963,16 @@ defmodule Generator.Cases.Online do
         "negative/policy-commitments-bitcoin.proof.json",
         {"network_mismatch", @top_bitcoin <> "/network", "POLICY"},
         replay: identities(world, Case.pins(), %{}),
-        rows: skipped
+        rows: skipped.(:signature),
+        read: [online_rows: skipped.(:read)]
       ),
       fails_one(
         "gates-online-derive",
         "negative/declared-item_hash.proof.json",
         {"derivation_mismatch", "/subject/item_hash", "DERIVE"},
         replay: {:path, "corpus/replay/#{policy}.json"},
-        rows: skipped
+        rows: skipped.(:signature),
+        read: [online_rows: skipped.(:read)]
       )
     ]
   end
@@ -1007,6 +1101,8 @@ defmodule Generator.Cases.Online do
 
     case Map.get(answers, identity(chain, network)) do
       _identity when kind in ~w(bitcoin_identity stellar_identity) -> true
+      # A drand relay has no identity read (SPEC.md 9 and 13.2).
+      _none when chain == "drand" -> true
       %{"outcome" => "found", "value" => value} -> Replay.allowed?(chain, network, value)
       _no_usable_answer -> false
     end

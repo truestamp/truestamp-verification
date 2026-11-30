@@ -17,10 +17,13 @@
 #
 # - `--source CHAIN:NETWORK=KIND:URL`, once for each Stellar and Bitcoin network the pins
 #   name: KIND is `horizon` for Stellar, and `esplora` or `core` for Bitcoin, whose URL may
-#   carry a Bitcoin Core RPC user and password. For example, under `staging`:
+#   carry a Bitcoin Core RPC user and password; and, to record the drand rounds a verifier of
+#   SPEC.md 6.5's read method reads, `relay` for the drand network the pins name. For
+#   example, under `staging`:
 #   `--source stellar:testnet=horizon:https://horizon-testnet.stellar.org`,
 #   `--source bitcoin:regtest=core:http://user:password@host:18443` and
-#   `--source bitcoin:mainnet=esplora:https://blockstream.info/api`.
+#   `--source bitcoin:mainnet=esplora:https://blockstream.info/api` and
+#   `--source drand:mainnet=relay:https://api.drand.sh`.
 # - `--nist URL`: the NIST beacon, `https://beacon.nist.gov` unless given.
 # - `--keyring-origin URL`: records the keyring read at URL/.well-known/keyring.json, such as
 #   `https://staging.truestamp.com`, the address of staging's keyring (D66).
@@ -30,7 +33,7 @@
 # It prints one line per read, with its outcome, and exits 1 on a command line it cannot use.
 
 for file <-
-      ~w(base binary64 ed25519 bitcoin regtest chain pointer edit proofs bitcoin_parse
+      ~w(base binary64 drand ed25519 bitcoin regtest chain pointer edit proofs bitcoin_parse
                derive parse schema model_online model cases cases/sound cases/parse cases/front
                cases/shape cases/derive known_answers corpus item_code cases/item_codes replay
                cases/online real_bitcoin consistency vectors sound mutations spec_rows positive
@@ -80,9 +83,16 @@ pins =
 
 sources =
   for text <- Keyword.get_values(options, :source), into: %{} do
-    case Regex.run(~r/\A(stellar|bitcoin):([a-z]+)=(horizon|esplora|core):(.+)\z/, text) do
+    case Regex.run(
+           ~r/\A(stellar|bitcoin|drand):([a-z]+)=(horizon|esplora|core|relay):(.+)\z/,
+           text
+         ) do
       [_all, chain, network, kind, url] ->
-        kind = %{"core" => :core, "esplora" => :esplora, "horizon" => :horizon}[kind]
+        kind =
+          %{"core" => :core, "esplora" => :esplora, "horizon" => :horizon, "relay" => :relay}[
+            kind
+          ]
+
         {{chain, network}, {kind, url}}
 
       nil ->

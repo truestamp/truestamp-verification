@@ -3,8 +3,8 @@
 
 defmodule Generator.Corpus do
   @moduledoc """
-  The known answers under vectors/corpus/ (SPEC.md 13.2) for JCS, strict Ed25519 and
-  base64url, and their checks. The real Bitcoin bytes under corpus/bitcoin/ are
+  The known answers under vectors/corpus/ (SPEC.md 13.2) for JCS, strict Ed25519, base64url
+  and drand's DrandVerify, and their checks. drand.json is Generator.Drand's. The real Bitcoin bytes under corpus/bitcoin/ are
   Generator.RealBitcoin's, and the replay files under corpus/replay/ Generator.Replay's.
 
   - `jcs/<name>.input.json` and `jcs/<name>.output.json`: a JSON text whose value is within
@@ -71,7 +71,8 @@ defmodule Generator.Corpus do
 
     Map.new([
       {"vectors/corpus/ed25519.json", FileForm.encode(ed25519(example))},
-      {"vectors/corpus/base64url.json", FileForm.encode(base64url(example))}
+      {"vectors/corpus/base64url.json", FileForm.encode(base64url(example))},
+      {"vectors/corpus/drand.json", FileForm.encode(Generator.Drand.corpus())}
       | jcs
     ])
   end
@@ -380,6 +381,9 @@ defmodule Generator.Corpus do
     List.flatten([
       check_jcs(files),
       check_ed25519(Parse.decode!(Map.fetch!(files, "vectors/corpus/ed25519.json"))),
+      Generator.Drand.corpus_failures(
+        Parse.decode!(Map.fetch!(files, "vectors/corpus/drand.json"))
+      ),
       check_base64url(Parse.decode!(Map.fetch!(files, "vectors/corpus/base64url.json")))
     ])
   end

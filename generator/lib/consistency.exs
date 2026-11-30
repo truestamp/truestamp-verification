@@ -26,8 +26,8 @@ defmodule Generator.Consistency do
     the entry's `ledger`; a Bitcoin tip at least `height` + BITCOIN_FINALITY, and a block at
     `height` whose hash is that of the header in the entry's txoutproof and whose transaction
     count is its `total_txs`; for each `genesis.bitcoin`, a tip as high and a block at its
-    `height` whose hash is its `header_hash`; and for each entropy object, a pulse, ledger or
-    block whose values are the object's. So the entropy blocks, each `genesis.bitcoin` and
+    `height` whose hash is its `header_hash`; and for each entropy object, a pulse, ledger,
+    block or drand round whose values are the object's. So the entropy blocks, each `genesis.bitcoin` and
     each commitment `height` are the blocks the model says.
   - For each sound proof, the window those answers give (SPEC.md 11) has a submitted-before
     edge, the earliest candidate of its top-level commitment entries; it is not inverted, so
@@ -41,8 +41,8 @@ defmodule Generator.Consistency do
 
   import Generator.Check
 
-  alias Generator.{BitcoinAnswers, BitcoinParse, Bytes, Case, Chain, Edit, Pointer, Registry}
-  alias Generator.{Parse, Regtest, Replay, Spec}
+  alias Generator.{BitcoinAnswers, BitcoinParse, Bytes, Case, Chain, Drand, Edit, Pointer}
+  alias Generator.{Parse, Registry, Regtest, Replay, Spec}
   alias Generator.Replay.World
 
   @doc "The failures of the consistency check over `files`, every file about to be written."
@@ -296,6 +296,10 @@ defmodule Generator.Consistency do
             Map.take(value.(read), ["height", "time"]),
             Map.take(payload, ["height", "time"])
           )
+
+        "drand" ->
+          read = {"drand_round", %{"network" => pins["drand"], "round" => payload["round"]}}
+          expect(at, value.(read), Map.take(payload, ["signature"]))
       end
     end
   end
@@ -367,6 +371,10 @@ defmodule Generator.Consistency do
         "bitcoin" ->
           read = %{"hash" => payload["hash"], "network" => pins[source]}
           seconds(value.({"bitcoin_block", read})["median_time_past"])
+
+        # The round time, from the pinned chain, by either method (SPEC.md 6.5).
+        "drand" ->
+          seconds(Drand.round_time(pins[source], payload["round"]))
       end
     end
   end

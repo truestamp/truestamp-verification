@@ -75,6 +75,11 @@ defmodule Generator.Case do
   - `online_rows`, for an online case that gives a report: every row of CHAIN, SOURCES and
     WINDOW that does not pass, each `{status, code, part, step}`, in order, stated by hand,
     which the report's must equal.
+  - `read`, for a case whose output under the read method of SPEC.md 6.5 differs from its
+    output under the signature method in what the case states: the statements that differ,
+    as options of the forms above (`defect`, `label`, `code`, `edges`, `online_rows`,
+    `present`), which hold the read method's output; every statement it does not give holds
+    both. A case's `defect`, `label`, `edges` and the rest hold the signature method's output.
 
   Every proof in the vectors is marked `test` and signed by VECTOR_KEY unless its case says
   otherwise (SPEC.md 13.2): sign/2 signs with VECTOR_KEY unless given another seed of
@@ -100,6 +105,7 @@ defmodule Generator.Case do
     :online_rows,
     :no_source,
     :sources,
+    read: [],
     present: [],
     knock_on: [],
     environment: "test",
@@ -109,13 +115,14 @@ defmodule Generator.Case do
 
   @pins %{
     "commitment" => %{"bitcoin" => "regtest", "stellar" => "testnet"},
-    "entropy" => %{"bitcoin" => "regtest", "stellar" => "testnet"}
+    "entropy" => %{"bitcoin" => "regtest", "drand" => "testnet", "stellar" => "testnet"}
   }
 
   @doc """
   The network pins every sound proof passes POLICY under: the commitment pin of each chain,
-  and the entropy pin of each source that has a network, which here are the same. They are
-  the `test` row of SPEC.md 9's default pins, which Generator.Cases checks
+  and the entropy pin of each source that has a network, Stellar's and Bitcoin's the same as
+  their commitment pins, and drand's `testnet`, whose real rounds the sound proofs carry. They
+  are the `test` row of SPEC.md 9's default pins, which Generator.Cases checks
   spec/network-pins.json against.
   """
   def pins, do: @pins
@@ -189,6 +196,14 @@ defmodule Generator.Case do
   @doc "Whether the case is a single-defect case (SPEC.md 13.1's check of every code)."
   def single_defect?(%__MODULE__{defect: defect}),
     do: elem(defect, 0) in [:bare, :fail]
+
+  @doc """
+  The case as it states the output of the drand method `method` (SPEC.md 6.5): itself for the
+  signature method, and for the read method with its `read` statements in place of the
+  others.
+  """
+  def under(%__MODULE__{} = definition, :signature), do: definition
+  def under(%__MODULE__{read: read} = definition, :read), do: struct!(definition, read)
 end
 
 defmodule Generator.Cases.Class do
@@ -287,11 +302,16 @@ defmodule Generator.Cases do
     Generator.Cases.Front,
     Generator.Cases.Shape,
     Generator.Cases.Derive,
+    Generator.Cases.Drand,
     @online,
     @sources
   ]
 
   @config_members ~w(environment expected_hash keyring networks online sources)
+
+  # The chains of each kind of pin (SPEC.md 9): drand is an entropy source, never a commitment
+  # chain.
+  @pin_chains %{"commitment" => ~w(bitcoin stellar), "entropy" => ~w(bitcoin drand stellar)}
   @id ~r/\A[a-z0-9_]+(?:-[a-z0-9_]+)*\z/
 
   # The steps whose failure ends the run (SPEC.md 10.2), and those only an online run reaches.
@@ -377,13 +397,19 @@ defmodule Generator.Cases do
         raise ArgumentError, "case #{definition.id} names #{proof}, which no case writes"
 
     output = Model.run(bytes, config, files)
+    read = Model.run(bytes, config, files, :read)
+    expected = expected(output, definition)
+    expected_read = expected(read, definition)
 
     %{
       "config" => config,
-      "expected" => expected(output, definition),
+      "expected" => expected,
       "id" => definition.id,
       "proof" => proof
     }
+    |> then(
+      &if(expected_read == expected, do: &1, else: Map.put(&1, "expected_read", expected_read))
+    )
   end
 
   defp config(definition) do
@@ -417,8 +443,9 @@ defmodule Generator.Cases do
     results =
       for definition <- definitions do
         json = Map.get(by_id, definition.id, %{})
-        output = rederive(json, files)
-        {definition, output, case_checks(definition, json, output, {files, by_id})}
+        output = rederive(json, files, :signature)
+        read = rederive(json, files, :read)
+        {definition, output, case_checks(definition, json, {output, read}, {files, by_id})}
       end
 
     {coverage_failures, report} = coverage(for {d, output, _failures} <- results, do: {d, output})
@@ -494,11 +521,13 @@ defmodule Generator.Cases do
   end
 
   # SPEC.md 9's default network pins. spec/network-pins.json has a row for `prod` and for each
-  # ENV value, each in the form of a case's `networks`, with a pin for Bitcoin and for Stellar
-  # and every network one of its chain's in spec/networks.json; each row is the row of
-  # SPEC.md 9's table for its E_v; the `prod` row pins each chain's production network, the
-  # first spec/networks.json lists; and the `test` row is Generator.Case.pins/0, under which
-  # every sound proof passes POLICY, so a case that gives those pins gives the default ones.
+  # ENV value, each in the form of a case's `networks`, with a commitment pin for Bitcoin and
+  # for Stellar, an entropy pin for Bitcoin, drand and Stellar (drand is an entropy source and
+  # never a commitment chain), and every network one of its chain's in spec/networks.json; each
+  # row is the row of SPEC.md 9's table for its E_v; the `prod` row pins each chain's production
+  # network, the first spec/networks.json lists; and the `test` row is Generator.Case.pins/0,
+  # under which every sound proof passes POLICY, so a case that gives those pins gives the
+  # default ones.
   defp default_pins do
     file = "spec/network-pins.json"
     table = Spec.read("network-pins.json")
@@ -511,8 +540,8 @@ defmodule Generator.Cases do
       Enum.map(table, &pins_row(&1, networks, file)),
       expect("#{file}, SPEC.md 9's table", table, spec_pins()),
       expect("#{file}, prod", table["prod"], %{
-        "commitment" => production,
-        "entropy" => production
+        "commitment" => Map.take(production, @pin_chains["commitment"]),
+        "entropy" => Map.take(production, @pin_chains["entropy"])
       }),
       expect("#{file}, test", table["test"], Case.pins())
     ])
@@ -526,7 +555,7 @@ defmodule Generator.Cases do
           expect(
             "#{file}, #{ev} #{pin}: its chains",
             Enum.sort(Map.keys(by_chain)),
-            ~w(bitcoin stellar)
+            Map.get(@pin_chains, pin)
           ),
           for {chain, network} <- by_chain do
             truth(
@@ -540,7 +569,8 @@ defmodule Generator.Cases do
   end
 
   # SPEC.md 9's table of default network pins, read from the text: each row's E_v, then its
-  # commitment pins and its entropy pins, each cell `Stellar <network>, Bitcoin <network>`.
+  # commitment pins, a cell `Stellar <network>, Bitcoin <network>`, and its entropy pins, a
+  # cell `Stellar <network>, Bitcoin <network>, drand <network>`.
   defp spec_pins do
     header = "| E_v | Commitment pins | Entropy pins |\n|---|---|---|\n"
     [_before, rest] = String.split(Spec.spec_md(), header, parts: 2)
@@ -557,8 +587,16 @@ defmodule Generator.Cases do
   end
 
   defp cell(text) do
-    [[_, stellar, bitcoin]] = Regex.scan(~r/\AStellar `([a-z]+)`, Bitcoin `([a-z]+)`\z/, text)
-    %{"bitcoin" => bitcoin, "stellar" => stellar}
+    case Regex.run(~r/\AStellar `([a-z]+)`, Bitcoin `([a-z]+)`(?:, drand `([a-z]+)`)?\z/, text) do
+      [_, stellar, bitcoin] ->
+        %{"bitcoin" => bitcoin, "stellar" => stellar}
+
+      [_, stellar, bitcoin, drand] ->
+        %{"bitcoin" => bitcoin, "drand" => drand, "stellar" => stellar}
+
+      nil ->
+        %{"unreadable" => text}
+    end
   end
 
   # SPEC.md 13.2: an online case's replay holds the identity read of every Stellar and Bitcoin
@@ -617,8 +655,9 @@ defmodule Generator.Cases do
   defp from(nil), do: ""
   defp from(name), do: " from the source #{name}"
 
-  # SPEC.md 13.2: a replay record names its source exactly when it reads a Stellar or Bitcoin
-  # network the case's `sources` names, and the name is one of those given for that network.
+  # SPEC.md 13.2: a replay record names its source exactly when it reads a Stellar, Bitcoin or
+  # drand network the case's `sources` names, and the name is one of those given for that
+  # network.
   defp record_sources(id, replay, named) do
     for %{"read" => %{"kind" => kind} = read} = record <- replay["reads"] || [],
         chain = chain_of(kind),
@@ -631,9 +670,10 @@ defmodule Generator.Cases do
     end
   end
 
-  # The chain of a kind of read: `bitcoin` or `stellar`, by its name, or nil for NIST and the
-  # keyring, as SPEC.md 13.2's table names the kinds.
-  defp chain_of(kind), do: Enum.find(~w(bitcoin stellar), &String.starts_with?(kind, &1 <> "_"))
+  # The chain of a kind of read: `bitcoin`, `drand` or `stellar`, by its name, or nil for NIST
+  # and the keyring, as SPEC.md 13.2's table names the kinds.
+  defp chain_of(kind),
+    do: Enum.find(~w(bitcoin drand stellar), &String.starts_with?(kind, &1 <> "_"))
 
   defp record_source(nil, nil), do: nil
   defp record_source(nil, _name), do: "names a source, but its sources do not name the network"
@@ -648,7 +688,7 @@ defmodule Generator.Cases do
   # and `required`, an INT from 1 to the number of names, exactly when `policy` is at_least.
   defp sources_form(%{"config" => %{"sources" => sources} = config, "id" => id} = json) do
     label = "case #{id}: its sources"
-    pinned = pinned_networks(json)
+    pinned = pinned_networks(json) ++ drand_networks(json)
 
     [
       truth("#{label} are given offline", Map.has_key?(config, "online")),
@@ -699,6 +739,14 @@ defmodule Generator.Cases do
         chain in ~w(bitcoin stellar),
         uniq: true,
         do: {chain, network}
+  end
+
+  # The drand network the case pins, `{"drand", network}`, whose relays have no identity read.
+  defp drand_networks(%{"config" => config}) do
+    case get_in(config, ["networks", "entropy", "drand"]) do
+      nil -> []
+      network -> [{"drand", network}]
+    end
   end
 
   defp no_source(_id, nil, _networks, _expected), do: []
@@ -939,7 +987,7 @@ defmodule Generator.Cases do
          second,
          files
        ) do
-    pinned = pinned_networks(json)
+    pinned = pinned_networks(json) ++ drand_networks(json)
     names = if second, do: ["only", elem(second, 0)], else: ["only"]
 
     sources =
@@ -959,25 +1007,31 @@ defmodule Generator.Cases do
     run = config |> Map.put("sources", sources) |> Map.put("online", @one_source)
     replay = FileForm.encode(%{"reads" => named})
 
-    output =
+    output = fn method ->
       try do
         Model.expected(
           Model.run(
             Map.fetch!(files, "vectors/" <> proof),
             run,
-            Map.put(files, "vectors/" <> @one_source, replay)
+            Map.put(files, "vectors/" <> @one_source, replay),
+            method
           )
         )
       rescue
         error in ArgumentError -> {:raised, Exception.message(error)}
       end
+    end
 
-    expect(
-      "case #{id}: its output with one named source for each network, under " <>
-        policy["policy"],
-      output,
-      json["expected"]
-    )
+    label = "case #{id}: its output with one named source for each network, under "
+
+    List.flatten([
+      expect(label <> policy["policy"], output.(:signature), json["expected"]),
+      expect(
+        label <> policy["policy"] <> ", by the read method",
+        output.(:read),
+        json["expected_read"] || json["expected"]
+      )
+    ])
   end
 
   # A record of a network in `pinned` once for each of `names`, each naming its source, and any
@@ -1024,16 +1078,16 @@ defmodule Generator.Cases do
     end
   end
 
-  # The case's output, derived again from its proof file's bytes and its configuration as
-  # cases.json holds them, or nil when cases.json cannot say.
-  defp rederive(%{"proof" => proof, "config" => config}, files) when is_binary(proof) do
+  # The case's output under the drand method `method`, derived again from its proof file's
+  # bytes and its configuration as cases.json holds them, or nil when cases.json cannot say.
+  defp rederive(%{"proof" => proof, "config" => config}, files, method) when is_binary(proof) do
     case Map.fetch(files, "vectors/" <> proof) do
-      {:ok, bytes} -> Model.run(bytes, config, files)
+      {:ok, bytes} -> Model.run(bytes, config, files, method)
       :error -> nil
     end
   end
 
-  defp rederive(_json, _files), do: nil
+  defp rederive(_json, _files, _method), do: nil
 
   defp ids(definitions) do
     ids = Enum.map(definitions, & &1.id)
@@ -1048,17 +1102,23 @@ defmodule Generator.Cases do
     ]
   end
 
-  defp case_checks(definition, json, output, {files, by_id}) do
+  defp case_checks(definition, json, {output, read}, {files, by_id}) do
     label = "case #{definition.id}"
 
     if output == nil do
       ["#{label}: cases.json has no such case, or its proof file is missing"]
     else
+      expected = expected(output, definition)
+      expected_read = expected(read, definition)
+      members = if expected_read == expected, do: [], else: ["expected_read"]
+      reading = Case.under(definition, :read)
+      read_label = label <> ", by the read method"
+
       [
         expect(
           "#{label}: its members",
           json |> Map.keys() |> Enum.sort(),
-          ~w(config expected id proof)
+          Enum.sort(~w(config expected id proof) ++ members)
         ),
         expect("#{label}: its config", json["config"], config(definition)),
         truth(
@@ -1066,15 +1126,23 @@ defmodule Generator.Cases do
           Enum.all?(Map.keys(json["config"]), &(&1 in @config_members))
         ),
         expect("#{label}: its proof", json["proof"], Case.proof_path(definition)),
-        same(
-          "#{label}: its expected output, derived again",
-          json["expected"],
-          expected(output, definition)
+        same("#{label}: its expected output, derived again", json["expected"], expected),
+        if(members == [],
+          do: [],
+          else:
+            same(
+              "#{read_label}: its expected output, derived again",
+              json["expected_read"],
+              expected_read
+            )
         ),
         defect(label, definition.defect, output),
+        defect(read_label, reading.defect, read),
         past(label, definition, {json, output}, files),
-        report_checks(label, definition, output, {files, by_id}),
-        online(label, definition, output)
+        report_checks(label, definition, output, {files, by_id, "expected"}),
+        report_checks(read_label, reading, read, {files, by_id, "expected_read"}),
+        online(label, definition, output),
+        online(read_label, reading, read)
       ]
     end
   end
@@ -1150,7 +1218,7 @@ defmodule Generator.Cases do
   defp present({:report, report}), do: Enum.map(report.rows, &Model.compared/1)
   defp present(_output), do: []
 
-  defp report_checks(label, definition, {:report, report}, {files, by_id}) do
+  defp report_checks(label, definition, {:report, report}, {files, by_id, member}) do
     [
       if(definition.label,
         do: expect("#{label}: its label", report.label, definition.label),
@@ -1169,7 +1237,7 @@ defmodule Generator.Cases do
           ),
         else: []
       ),
-      same_as(label, definition, report, by_id),
+      same_as(label, definition, report, {by_id, member}),
       for {status, code, part, step} <- definition.present,
           [code, part, status, step] not in present({:report, report}) do
         "#{label}: no row #{inspect([code, part, status, step])}"
@@ -1193,15 +1261,34 @@ defmodule Generator.Cases do
 
   # An online case that gives a report: the edges it states and every row of CHAIN, SOURCES
   # and WINDOW that does not pass, against the model's (SPEC.md 13.1). An offline case states
-  # neither.
-  defp online(label, %{replay: nil} = definition, _output) do
-    for {option, value} <- [
-          edges: definition.edges,
-          online_rows: definition.online_rows,
-          no_source: definition.no_source
-        ],
-        value != nil,
-        do: "#{label}: #{option} is given for an offline case"
+  # neither, but for the edges of a case whose proof carries a drand object, which SPEC.md 13.1
+  # compares offline too.
+  defp online(label, %{replay: nil} = definition, output) do
+    edges =
+      case {definition.edges, output} do
+        {nil, _output} ->
+          []
+
+        {stated, {:report, %{edges?: true} = report}} ->
+          expect(
+            "#{label}: its edges",
+            {Model.edge(report.submitted_after), Model.edge(report.submitted_before)},
+            stated_edges(stated)
+          )
+
+        {_stated, _output} ->
+          ["#{label}: edges is given for an offline case whose edges are not compared"]
+      end
+
+    given =
+      for {option, value} <- [
+            online_rows: definition.online_rows,
+            no_source: definition.no_source
+          ],
+          value != nil,
+          do: "#{label}: #{option} is given for an offline case"
+
+    [edges | given]
   end
 
   defp online(label, definition, {:report, report}) do
@@ -1243,11 +1330,11 @@ defmodule Generator.Cases do
   defp stated_edge(nil), do: nil
   defp stated_edge({basis, instant}), do: %{"basis" => basis, "instant" => instant}
 
-  defp same_as(_label, %{same_as: nil}, _report, _by_id), do: []
+  defp same_as(_label, %{same_as: nil}, _report, _context), do: []
 
-  defp same_as(label, %{same_as: {other, except: steps}}, report, by_id) do
-    case Map.get(by_id, other) do
-      %{"expected" => %{"rows" => rows}} ->
+  defp same_as(label, %{same_as: {other, except: steps}}, report, context) do
+    case stated(context, other) do
+      %{"rows" => rows} ->
         actual = Enum.map(report.rows, &Model.compared/1)
 
         [
@@ -1268,9 +1355,9 @@ defmodule Generator.Cases do
     end
   end
 
-  defp same_as(label, %{same_as: other}, report, by_id) do
-    case Map.get(by_id, other) do
-      %{"expected" => %{"rows" => rows}} ->
+  defp same_as(label, %{same_as: other}, report, context) do
+    case stated(context, other) do
+      %{"rows" => rows} ->
         same(
           "#{label}: its rows, those of #{other}",
           %{"rows" => Enum.map(report.rows, &Model.compared/1)},
@@ -1279,6 +1366,15 @@ defmodule Generator.Cases do
 
       _other ->
         ["#{label}: same_as names #{other}, which is no case that gives a report"]
+    end
+  end
+
+  # The expected output of the case `id` that a method compares with: `expected_read` for the
+  # read method where the case has one, and `expected` otherwise (SPEC.md 13.1).
+  defp stated({by_id, member}, id) do
+    case Map.get(by_id, id) do
+      nil -> nil
+      json -> Map.get(json, member) || json["expected"]
     end
   end
 

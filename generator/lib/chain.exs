@@ -13,9 +13,10 @@ defmodule Generator.Chain do
   | 01:42:00 | | regtest block 212 (genesis.bitcoin of the second chain) |
   | 01:44:00 | h0, genesis of the first chain: key G, no leaves | regtest tip 214 |
   | 01:45:05 | observation N0 of NIST pulse 1,200,015 (01:45:00) | |
+  | 01:45:10 | observation D0 of drand testnet round 33,718,272 (01:45:09) | |
   | 01:45:20 | observation S0 of Stellar ledger 1,000,183 (closed 01:45:15) | |
   | 01:45:30 | observation B1 of regtest block 215 (mined 01:45:00) | |
-  | 01:46:00 | h1: N0, S0, B1 | |
+  | 01:46:00 | h1: N0, D0, S0, B1 | |
   | 01:47:00 | h2, emergency rotation from G to H, with no handover signature | |
   | 01:47:10 | epoch E1 = h0, h1, h2 is written to both chains | |
   | 01:47:15 | | Stellar testnet ledger 1,000,207 holds E1's hash |
@@ -23,12 +24,12 @@ defmodule Generator.Chain do
   | 01:48:00 | | regtest block 218 holds E1's hash |
   | 01:48:05 | observation N1 of NIST pulse 1,200,018 (01:48:00) | |
   | 01:48:35 | observation S1 of Stellar ledger 1,000,222 (closed 01:48:30) | |
-  | 01:49:00 | item I submitted, with h3 at the head: witnesses h3, N1, S1, B1 | |
+  | 01:49:00 | item I submitted, with h3 at the head: witnesses h3, N1, S1, B1, D0 | |
   | 01:50:00 | h4: N1, S1, I | |
   | 01:50:30 | h5, rotation from H to VECTOR_KEY, with H's handover signature | |
   | 01:51:10 | epoch E2 = h3, h4, h5 is written to both chains | |
   | 01:51:15 | | Stellar testnet ledger 1,000,255 holds E2's hash |
-  | 01:51:30 | item K submitted, with h5 at the head: witnesses h5, N1, S1, B1 | |
+  | 01:51:30 | item K submitted, with h5 at the head: witnesses h5, N1, S1, B1, D0 | |
   | 01:52:00 | h6: K alone | regtest block 222 holds E2's hash |
   | 01:52:10 | epoch E3 = h6 is written to Stellar only | |
   | 01:52:15 | | Stellar testnet ledger 1,000,267 holds E3's hash |
@@ -44,15 +45,22 @@ defmodule Generator.Chain do
   VECTOR_KEY, whose genesis event commits to H as the next key, and VECTOR_KEY signs k0 and
   k1. VECTOR_KEY signs every proof.
 
-  Positions: h5 is the last of the three leaves of E2, and B1 and I the last of the three
-  leaves of h1 and h4, so SPEC.md 13.3's moved leaf index has a sound proof to start from at
-  both levels, for an epoch entry, a subject and a beacon observation. S1, the middle leaf of
-  h4, is a subject whose leaf_index can take another route.
+  Positions: h5 is the last of the three leaves of E2, and I the last of the three leaves of
+  h4, so SPEC.md 13.3's moved leaf index has a sound proof to start from at both levels, for
+  an epoch entry and a subject; B1 is the last of h1's four leaves, and the last of three in
+  the beacon less D0, from which the cases start the moved index for a beacon observation.
+  S1, the middle leaf of h4, is a subject whose leaf_index can take another route.
 
   Sources: NIST chain 2 gives pulse 1,200,000 at 01:30:00.000 and one a minute after; Stellar
   testnet closes ledger 1,000,000 at 01:30:00 and one every 5 seconds after. A NIST
   outputValue, a Stellar ledger hash and a Stellar transaction hash are SHA-512 or SHA-256 of
-  a label, since only the regtest chain is modeled byte for byte (Generator.Regtest).
+  a label, since only the regtest chain is modeled byte for byte (Generator.Regtest). D0 is a
+  real round of drand testnet, quicknet-t, as its relays serve it (Generator.Drand), since no
+  one can make a drand signature; drand's round times are those of the real chain, one every 3
+  seconds.
+
+  build(drand: false) builds the same chains with no drand observation, D0 nowhere: the
+  model of the agent-sufficiency test, whose sessions do not yet check drand (SPEC.md 7.4).
 
   Leaves are sorted by key, byte-wise, as Truestamp sorts them: a block's by the id of each
   item or observation, an epoch's by block id. Ids are UUIDv7, with the time of the table in
@@ -60,12 +68,13 @@ defmodule Generator.Chain do
   a block fall in time order.
   """
 
-  alias Generator.{Bitcoin, Bytes, Keys, Merkle, Registry, Regtest, Seeds}
+  alias Generator.{Bitcoin, Bytes, Drand, Keys, Merkle, Registry, Regtest, Seeds}
 
   @day 1_790_380_800
   @base 1_790_386_200
   @stellar_network "testnet"
   @bitcoin_network "regtest"
+  @drand_network "testnet"
   @wallet "truestamp vectors epoch wallet"
   @fee 1_250
   # The regtest block that holds E1's transaction, whose change E2's transaction spends.
@@ -76,19 +85,21 @@ defmodule Generator.Chain do
   key event introduced VECTOR_KEY, and its items and observations by name; and the regtest
   chain.
   """
-  def build do
+  def build(options \\ []) do
     regtest = Regtest.extend(Regtest.new(), @first_write - 1)
-    {first, regtest} = first_chain(regtest)
+    {first, regtest} = first_chain(regtest, Keyword.get(options, :drand, drand?()))
     {second, regtest} = second_chain(regtest)
     %{chains: %{first: first, second: second}, regtest: Regtest.extend(regtest, 233)}
   end
 
-  defp first_chain(regtest) do
+  defp first_chain(regtest, drand?) do
     n0 = observation(nist_entropy("01:45:00"), "01:45:05", "n0")
+    d0 = observation(drand_entropy(Drand.d0()), "01:45:10", "d0")
     s0 = observation(stellar_entropy("01:45:15"), "01:45:20", "s0")
     b1 = observation(bitcoin_entropy(regtest, 215), "01:45:30", "b1")
+    drand = if drand?, do: [d0], else: []
     h0 = genesis_block(regtest, 200, "01:44:00", Seeds.genesis(), nil, "h0")
-    h1 = data_block(h0, [n0, s0, b1], "01:46:00", Seeds.genesis(), "h1")
+    h1 = data_block(h0, [n0, s0, b1] ++ drand, "01:46:00", Seeds.genesis(), "h1")
     h2 = rotation_block(h1, "01:47:00", {Seeds.genesis(), Seeds.emergency()}, 1, false)
     e1_write = {@first_write, &first_block/3}
     {regtest, e1} = write_epoch(regtest, [h0, h1, h2], "01:47:15", e1_write)
@@ -97,6 +108,7 @@ defmodule Generator.Chain do
     n1 = observation(nist_entropy("01:48:00"), "01:48:05", "n1")
     s1 = observation(stellar_entropy("01:48:30"), "01:48:35", "s1")
     witnesses = %{"bitcoin" => b1, "nist" => n1, "stellar" => s1}
+    witnesses = if drand?, do: Map.put(witnesses, "drand", d0), else: witnesses
     i = item(h3, witnesses, sound_claims(), "01:49:00", "i")
     h4 = data_block(h3, [i, n1, s1], "01:50:00", Seeds.emergency(), "h4")
     h5 = rotation_block(h4, "01:50:30", {Seeds.emergency(), Seeds.vector()}, 2, true)
@@ -111,7 +123,11 @@ defmodule Generator.Chain do
       blocks: [h0, h1, h2, h3, h4, h5, h6],
       epochs: [e1, e2, e3],
       key_event: 5,
-      subjects: %{b1: b1, i: i, k: k, n0: n0, n1: n1, s0: s0, s1: s1}
+      subjects:
+        Map.merge(
+          %{b1: b1, i: i, k: k, n0: n0, n1: n1, s0: s0, s1: s1},
+          if(drand?, do: %{d0: d0}, else: %{})
+        )
     }
 
     {chain, regtest}
@@ -207,7 +223,8 @@ defmodule Generator.Chain do
 
   @doc """
   What the model's sources hold at its last moment, the time of the regtest tip: the tip's
-  height, the first and the latest Stellar ledger, and the first and the latest NIST pulse.
+  height, the first and the latest Stellar ledger, the first and the latest NIST pulse, and
+  the latest drand testnet round.
   """
   def sources(model) do
     tip = Regtest.tip(model.regtest)
@@ -218,7 +235,42 @@ defmodule Generator.Chain do
       stellar_elder: 1_000_000,
       stellar_latest: ledger_at(now),
       nist_first: 1_200_000,
-      nist_latest: pulse(now)
+      nist_latest: pulse(now),
+      drand_latest: Drand.round_at(@drand_network, now)
+    }
+  end
+
+  @doc """
+  Whether build/1 gives its drand observation unless told: true, but within without_drand/1.
+  """
+  def drand?, do: Process.get({__MODULE__, :drand}, true)
+
+  @doc """
+  The value of `fun`, run with build/1 giving no drand observation unless told, for the
+  agent-sufficiency test, whose model has none (SPEC.md 7.4): every model built inside it, and
+  every proof, replay and regtest block made from one, is the model without drand.
+  """
+  def without_drand(fun) do
+    previous = Process.get({__MODULE__, :drand})
+    Process.put({__MODULE__, :drand}, false)
+
+    try do
+      fun.()
+    after
+      if previous == nil,
+        do: Process.delete({__MODULE__, :drand}),
+        else: Process.put({__MODULE__, :drand}, previous)
+    end
+  end
+
+  @doc "The drand network of the model's drand objects."
+  def drand_network, do: @drand_network
+
+  defp drand_entropy(round) do
+    %{
+      "network" => @drand_network,
+      "payload" => %{"round" => round, "signature" => Drand.real!(@drand_network, round)},
+      "source" => "drand"
     }
   end
 
@@ -261,6 +313,9 @@ defmodule Generator.Chain do
   defp source_time(%{"payload" => %{"pulse" => %{"timeStamp" => time}}}), do: unix(time)
   defp source_time(%{"payload" => %{"closed_at" => time}}), do: unix(time)
   defp source_time(%{"payload" => %{"time" => time}}), do: time
+
+  defp source_time(%{"network" => network, "payload" => %{"round" => round}}),
+    do: Drand.round_time(network, round)
 
   defp unix(text) do
     {:ok, time, 0} = DateTime.from_iso8601(text)

@@ -8,7 +8,11 @@ defmodule Generator.Cases.Sound do
   - **Sound proofs.** One case for each positive proof, `sound-<name>`, offline under the
     keyring `test`: no row fails, the label is `supplied-keyring`, LINK_KEY_EVENT is
     `info not_attributable`, every CHAIN and SOURCES row is `skip offline`, WINDOW is
-    `info window_not_established`, and the trace is the proof's trace file.
+    `info window_not_established`, and the trace is the proof's trace file. A proof that
+    carries a drand object (D0, a real round of drand testnet) passes under both methods of
+    SPEC.md 6.5: under the signature method its drand row of DERIVE passes, it has no SOURCES
+    row, and its submitted-after edge is D0's round time, basis `drand_round_signed`; under the
+    read method its SOURCES row is `skip offline` and no edge is drawn.
   - **Sameness.** Each sound proof re-indented, with CRLF line ends, a final CRLF, its members
     in reverse order, strings escaped (every `/` as `\\/`, every `a` and every character above
     U+007E as a `\\u` escape, astral characters as surrogate pairs) and every integer written
@@ -31,7 +35,7 @@ defmodule Generator.Cases.Sound do
 
   @behaviour Generator.Cases.Class
 
-  alias Generator.{Case, Edit, JCS, Spec}
+  alias Generator.{Case, Derive, Drand, Edit, JCS, Spec}
 
   @alone "item-rotation-witness"
 
@@ -56,16 +60,41 @@ defmodule Generator.Cases.Sound do
   end
 
   defp sound_case(name, %{proof: proof, path: path}) do
-    Case.new("sound-" <> name,
-      proof: {:path, path},
-      trace: "positive/#{name}.trace.json",
-      label: "supplied-keyring",
-      defect: {:passes, notes(proof)}
+    drand = Derive.drand_objects(proof)
+
+    edges =
+      if drand == [],
+        do: [],
+        else: [
+          edges: {{"drand_round_signed", Drand.round_text("testnet", Drand.d0())}, nil},
+          read: [defect: {:passes, notes(proof, :read)}, edges: {nil, nil}]
+        ]
+
+    Case.new(
+      "sound-" <> name,
+      [
+        proof: {:path, path},
+        trace: "positive/#{name}.trace.json",
+        label: "supplied-keyring",
+        defect: {:passes, notes(proof, :signature)}
+      ] ++ edges
     )
   end
 
-  # The rows every sound proof gives offline under the keyring test, beyond its passes.
-  defp notes(proof) do
+  # The rows every sound proof gives offline under the keyring test, beyond its passes, by the
+  # drand method `method`: under the signature method, a passing DERIVE row at each drand
+  # object's signature and no SOURCES row for it; under the read method, its SOURCES row.
+  defp notes(proof, method) do
+    drand = Derive.drand_objects(proof)
+
+    read =
+      for e <- entropy_objects(proof),
+          method == :read or e not in drand,
+          do: {"skip", "offline", e, "SOURCES"}
+
+    signed =
+      for e <- drand, method == :signature, do: {"pass", nil, e <> "/payload/signature", "DERIVE"}
+
     [
       {"info", "not_attributable",
        "/signing_key_event/block/record/metadata/key_event/public_key", "DERIVE"},
@@ -73,12 +102,20 @@ defmodule Generator.Cases.Sound do
       {"skip", "offline", "/signing_key_event", "CHAIN"},
       {"info", "window_not_established", nil, "WINDOW"},
       {"skip", "expected_hash_not_checked", nil, "EXPECTED_HASH"}
-      | for(
-          name <- Map.keys(proof["witnesses"] || %{}),
-          name != "block",
-          do: {"skip", "offline", "/witnesses/" <> name, "SOURCES"}
-        )
-    ]
+    ] ++ read ++ signed
+  end
+
+  # The entropy objects of a proof: its subject's, its witnesses' and its observations'.
+  defp entropy_objects(proof) do
+    subject = if Edit.get(proof, "/subject/entropy"), do: ["/subject/entropy"], else: []
+
+    witnesses =
+      for name <- Map.keys(proof["witnesses"] || %{}), name != "block", do: "/witnesses/" <> name
+
+    observations =
+      for name <- Map.keys(proof["observations"] || %{}), do: "/observations/#{name}/entropy"
+
+    subject ++ witnesses ++ observations
   end
 
   defp same(id, name, proof) do

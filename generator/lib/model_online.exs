@@ -31,8 +31,11 @@ defmodule Generator.Model.Online do
     `skip sources_disagree`, n passes a pass with their candidate, n fails a failure, every
     source skipped with one code that skip, and otherwise `skip sources_incomplete`. With one
     source, every policy gives that source's outcome.
-  - SOURCES (step 11): each entropy object, whose row that passes carries its candidate for
-    the submitted-after edge.
+  - SOURCES (step 11): each entropy object it reads, whose row that passes carries its
+    candidate for the submitted-after edge. A drand object is read only under the read method
+    of SPEC.md 6.5 (Generator.Model leaves it out under the signature method), from the
+    relays of the drand entropy pin, which the replay stands as, with no identity read; its
+    candidate is the round time computed from the chain's pins, basis `drand_round_read`.
   - WINDOW (step 12), by SPEC.md 11: its row, the `info recorded_time_outside_window` row,
     and the two edges, each the earliest or the latest candidate, and of candidates at one
     instant the first in row order.
@@ -49,7 +52,7 @@ defmodule Generator.Model.Online do
   source.
   """
 
-  alias Generator.{BitcoinParse, Bytes, JCS, Parse, Pointer, Registry, Spec}
+  alias Generator.{BitcoinParse, Bytes, Drand, JCS, Parse, Pointer, Registry, Spec}
 
   @keyring_url "https://www.truestamp.com/.well-known/keyring.json"
   @top ~w(/commitments/bitcoin /commitments/stellar)
@@ -398,10 +401,12 @@ defmodule Generator.Model.Online do
         do: %{names: [nil], policy: "first", required: 1},
         else: set(online, {source, network})
 
+    # A drand relay has no identity read (SPEC.md 9), so only a Stellar or Bitcoin source can
+    # be unreachable before its first read.
     combine(sources, fn name ->
       at = %{online: online, network: network, part: part, source: name}
 
-      if source != "nist" and state(online, source, network, name) == :unreachable,
+      if source in ~w(bitcoin stellar) and state(online, source, network, name) == :unreachable,
         do: skip("source_unreachable"),
         else: entropy(source, payload, at)
     end)
@@ -489,6 +494,19 @@ defmodule Generator.Model.Online do
     read = %{"hash" => payload["hash"], "kind" => "bitcoin_block", "network" => at.network}
     equal? = &(&1["height"] == payload["height"] and &1["time"] == payload["time"])
     compare(read, at, {equal?, &btc_edge/1}, fn -> skip("not_held_by_source") end)
+  end
+
+  # A drand round, under the read method: its signature compared byte for byte, and its round
+  # time, from the pinned chain, the candidate (SPEC.md 6.5 and 10.4).
+  defp entropy("drand", %{"round" => round, "signature" => signature}, at) do
+    read = %{"kind" => "drand_round", "network" => at.network, "round" => round}
+    equal? = &same_bytes?(&1["signature"], signature)
+
+    edge = fn _read ->
+      %{basis: "drand_round_read", instant: Drand.round_text(at.network, round)}
+    end
+
+    compare(read, at, {equal?, edge}, fn -> skip("not_held_by_source") end)
   end
 
   defp compare(read, at, {equal?, edge}, absent) do

@@ -13,11 +13,11 @@ defmodule Generator.Replay do
     `source` or both without one. The order carries no meaning; the generator writes them by
     `kind`, then in the byte order of JCS(read), then by `source`, one without first.
   - `source`, an ASCII16, names the one of a network's several sources (SPEC.md 9) that gives
-    the answer, and only a read of a Stellar or Bitcoin network has one. A network's records
+    the answer, and only a read of a Stellar, Bitcoin or drand network has one. A network's records
     either all name their source or none do; which networks name them, and with which names,
     is the case's `sources` (Generator.Cases checks the two agree).
-  - `read` names the read: `kind`, then `network` for a read of a Stellar or Bitcoin source,
-    then the read's parameters, each as the proof spells the value it comes from. So a
+  - `read` names the read: `kind`, then `network` for a read of a Stellar, Bitcoin or drand
+    source, then the read's parameters, each as the proof spells the value it comes from. So a
     verifier finds its answer by building the same object and comparing values.
   - `answer` is `{outcome: "found", value}`, `{outcome: "not_found"}` or `{outcome:
     "unreachable", reason}`, where `reason` is for people and changes nothing. An identity
@@ -37,10 +37,11 @@ defmodule Generator.Replay do
     the host of the origin read from.
   - Every read of an online case is answered from its file, and the file stands as the
     operator-pinned source for each Stellar or Bitcoin network whose identity read it holds,
-    and as each named source whose identity read it holds. Every other read of a source is
-    held only when that source's identity read is found with a value SPEC.md 10.2 step 0
-    allows for the network, so a verifier that reads past a failed identity read finds no
-    answer. A read the file does not hold is not an answer: the test that runs the case
+    and as each named source whose identity read it holds, and as the relay or relays of the
+    case's drand entropy pin. Every other read of a Stellar or Bitcoin source is held only
+    when that source's identity read is found with a value SPEC.md 10.2 step 0 allows for the
+    network, so a verifier that reads past a failed identity read finds no answer. A drand
+    relay has no identity read, and its reads are held without one. A read the file does not hold is not an answer: the test that runs the case
     fails. A verifier makes only the reads of SPEC.md 10.2 step 0 and 10.4, and need not make
     every read the file holds.
 
@@ -76,6 +77,7 @@ defmodule Generator.Replay do
        %{"hash" => "HEX64", "median_time_past" => "INT", "transaction_count" => "INT"}, @all},
     "bitcoin_identity" => {"bitcoin", %{}, %{"hash" => "HEX64"}, @found},
     "bitcoin_tip" => {"bitcoin", %{}, %{"height" => "INT"}, @found},
+    "drand_round" => {"drand", %{"round" => "INT"}, %{"signature" => "DRANDSIG"}, @all},
     "keyring" => {nil, %{"url" => {:url, @keyring_url}}, %{"keyring" => :any}, @found},
     "nist_pulse" =>
       {nil, %{"chainIndex" => "INT", "pulseIndex" => "INT"},
@@ -203,7 +205,7 @@ defmodule Generator.Replay do
     kind = String.trim(kind_cell, "`")
 
     chain =
-      Enum.find(~w(bitcoin stellar), &String.starts_with?(kind, &1 <> "_"))
+      Enum.find(~w(bitcoin drand stellar), &String.starts_with?(kind, &1 <> "_"))
 
     {kind, {cell(parameters_cell, chain), cell(fields_cell, chain)}}
   end
@@ -293,7 +295,10 @@ defmodule Generator.Replay do
   defp source_form(label, %{"source" => source}, chain) do
     [
       truth("#{label}: its source is an ASCII16", valid?("ASCII16", source)),
-      truth("#{label}: it names a source, but reads no Stellar or Bitcoin network", chain != nil)
+      truth(
+        "#{label}: it names a source, but reads no Stellar, Bitcoin or drand network",
+        chain != nil
+      )
     ]
   end
 
@@ -446,7 +451,7 @@ defmodule Generator.Replay do
 
     for %{"read" => %{"kind" => kind, "network" => network}} = record <- reads,
         {chain, _parameters, _fields, _outcomes} = Map.get(@kinds, kind, {nil, nil, nil, nil}),
-        chain != nil,
+        chain in ~w(bitcoin stellar),
         not String.ends_with?(kind, "_identity"),
         uniq: true do
       source(
@@ -487,9 +492,10 @@ defmodule Generator.Replay do
   entry, the Stellar transaction, or the Bitcoin tip and the block at `height`, and for a
   top-level entry the read of its candidate, ledger `ledger` or the block at `height` +
   BITCOIN_FINALITY; for each `genesis.bitcoin`, the tip and the block at its `height`; and for
-  each entropy object, its pulse, ledger or block. The Stellar root is read only when a
-  transaction, or an entropy object's ledger, is not found, and the keyring only under E_v
-  `prod` with no keyring option, which no sound case is.
+  each entropy object, its pulse, ledger, block or drand round. A drand round is read only by
+  a verifier of the read method of SPEC.md 6.5, and the replay holds it for that verifier. The
+  Stellar root is read only when a transaction, or an entropy object's ledger, is not found,
+  and the keyring only under E_v `prod` with no keyring option, which no sound case is.
   """
   def reads(proof, pins) do
     finality = Spec.read("constants.json")["BITCOIN_FINALITY"]
@@ -575,6 +581,9 @@ defmodule Generator.Replay do
 
   defp entropy_read("bitcoin", %{"payload" => payload}, network),
     do: {"bitcoin_block", %{"hash" => payload["hash"], "network" => network}}
+
+  defp entropy_read("drand", %{"payload" => payload}, network),
+    do: {"drand_round", %{"network" => network, "round" => payload["round"]}}
 
   @doc """
   The replay of the sound item, `positive/item.proof.json` in `files`, run online under the
@@ -752,7 +761,7 @@ defmodule Generator.Replay do
     [
       {"a source that is no ASCII16", "its source is an ASCII16",
        edit.(kind?.("bitcoin_tip"), &Map.put(&1, "source", String.duplicate("b", 17)))},
-      {"a source on a NIST read", "reads no Stellar or Bitcoin network",
+      {"a source on a NIST read", "reads no Stellar, Bitcoin or drand network",
        %{named | "reads" => [Map.put(nist, "source", "a") | reads -- [nist]]}},
       {"a read held twice for one source", "from the source b is held more than once",
        %{named | "reads" => [Enum.find(reads, kind?.("bitcoin_tip")) | reads]}},
@@ -779,12 +788,14 @@ defmodule Generator.Replay.World do
   The answers of the model's sources (Generator.Chain) at its last moment, the time of the
   regtest tip, for any read of the replay form: the Stellar testnet source, whose ledgers run
   from 1,000,000 to the latest; the regtest source, whose blocks run from regtest's genesis to
-  the tip; and NIST chain 2, whose pulses run from 1,200,000 to the latest. A read of a value
-  in range is found, one out of range not found, and a read of a source the model has not,
-  such as mainnet or the keyring, raises.
+  the tip; NIST chain 2, whose pulses run from 1,200,000 to the latest; and the relays of drand
+  testnet, which hold every round up to the latest, of which the model knows the real rounds
+  of Generator.Drand. A read of a value in range is found, one out of range not found, and a
+  read of a source the model has not, such as mainnet or the keyring, or of a drand round in
+  range whose signature the model does not know, raises.
   """
 
-  alias Generator.{Bitcoin, Chain, Regtest}
+  alias Generator.{Bitcoin, Chain, Drand, Regtest}
 
   @median_span 11
 
@@ -880,6 +891,17 @@ defmodule Generator.Replay.World do
     if index in world.sources.nist_first..world.sources.nist_latest do
       pulse = Chain.nist_pulse(index)
       found(Map.take(pulse, ["outputValue", "timeStamp"]))
+    else
+      not_found()
+    end
+  end
+
+  def answer(world, "drand_round", %{"network" => "testnet", "round" => round} = parameters) do
+    if round in 1..world.sources.drand_latest//1 do
+      case Drand.real("testnet", round) do
+        nil -> raise ArgumentError, "the model knows no signature for #{inspect(parameters)}"
+        signature -> found(%{"signature" => signature})
+      end
     else
       not_found()
     end

@@ -5,8 +5,8 @@ defmodule Generator.SpecRows do
   @moduledoc """
   The row of the constructions text (SPEC.md 7.3) that SPEC.md names for each check DERIVE
   makes, read from the text of SPEC.md by the checker alone: the "Row of 7.3" column of the
-  tables of section 10.2 step 9 (a) and (b) and of section 10.3's links and key events, and
-  the row that step 9 (c) and (d) each name in prose. The builder's names never enter it, so
+  tables of section 10.2 step 9 (a), (b) and (f) and of section 10.3's links and key events,
+  and the row that step 9 (c) and (d) each name in prose. The builder's names never enter it, so
   a check that names a real row of the text, but not the one SPEC.md gives it, fails.
 
   What is kept here is only where SPEC.md names each check's row: a table and the row's place
@@ -21,6 +21,7 @@ defmodule Generator.SpecRows do
   @tables %{
     subject: {:derive, "| Recomputed | In | Part | Row of 7.3 |", 6},
     block: {:derive, "| Check | Part | Row of 7.3 |", 3},
+    drand: {:derive, "| Check | Part | Code | Row of 7.3 |", 1},
     links: {:links, "| Link | Rule | Part | Failure | Row of 7.3 |", 5},
     key_events: {:links, "| Check | Events | Part | Row of 7.3 |", 8}
   }
@@ -59,7 +60,8 @@ defmodule Generator.SpecRows do
              head: {:link, "LINK_HEAD"},
              key_event_link: {:link, "LINK_KEY_EVENT"},
              chain_order_stellar: {:link, "LINK_CHAIN_ORDER"},
-             chain_order_bitcoin: {:link, "LINK_CHAIN_ORDER"}
+             chain_order_bitcoin: {:link, "LINK_CHAIN_ORDER"},
+             drand_signature: {:drand, 1}
            },
            Map.new(
              Enum.map(@bitcoin, &{&1, {:prose, "(d) **Bitcoin evidence.**"}}) ++

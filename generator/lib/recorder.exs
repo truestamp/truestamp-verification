@@ -25,14 +25,17 @@ defmodule Generator.Recorder do
   - for each `genesis.bitcoin`, the tip, then the best-chain block at its `height` when the
     tip covers it;
   - for each entropy object: its NIST pulse, its Stellar ledger, and when that ledger is not
-    found the source's root, or its Bitcoin block by hash.
+    found the source's root, its Bitcoin block by hash, or, when a relay is given for the
+    drand network the pins name, its drand round, which only a verifier of the read method of
+    SPEC.md 6.5 makes, read by the pinned chain's hash.
 
   For each read it fetches every field of the read's kind, so one record answers every use
   of its read: a best-chain block at a height gives its hash, median time past and
   transaction count wherever it is read. It keeps the first answer to a read it meets again
   and does not make that read twice. An answer is `found` when the source gives every field,
   each in its class, `not_found` when the source answers that it holds no such object (an
-  HTTP 404, Esplora's 400 for a hash it does not know, or Bitcoin Core's errors -8 and -5),
+  HTTP 404, Esplora's 400 for a hash it does not know, a drand relay's 425 for a round not
+  yet produced, or Bitcoin Core's errors -8 and -5),
   and `unreachable` otherwise, with a `reason` fitted to ASCII128: every byte outside
   printable ASCII, and every `"` and `\\`, made a `?`, cut to 128 characters, and `no answer`
   when nothing is left. An identity read, the Stellar root, the Bitcoin tip and the keyring
@@ -40,7 +43,9 @@ defmodule Generator.Recorder do
 
   Sources, one per pinned network: `{:horizon, url}` for Stellar; `{:esplora, url}` or
   `{:core, url}` for Bitcoin, where a Bitcoin Core URL may carry its RPC user and password;
-  and a NIST base URL, `https://beacon.nist.gov` unless given. The calls are those of SPEC.md
+  optionally `{:relay, url}` for drand, read by the v2 call of SPEC.md 10.4, whose answer for
+  another round than the one asked is unreachable; and a NIST base URL,
+  `https://beacon.nist.gov` unless given. The calls are those of SPEC.md
   10.4's informative table. A transport is a function from a request `%{method, url, body,
   headers}` to `{:ok, status, body}` or `{:error, reason}`; http_transport/0 is OTP's :httpc,
   with the system's certificates.
@@ -245,6 +250,17 @@ defmodule Generator.Recorder do
     if usable?(state, "bitcoin", network), do: state |> ask(read) |> elem(1), else: state
   end
 
+  # A drand round, read only when a relay is given for the pinned drand network: a relay has
+  # no identity read (SPEC.md 9).
+  defp entropy_read(state, %{"source" => "drand", "payload" => payload}) do
+    network = state.pins["entropy"]["drand"]
+    read = %{"kind" => "drand_round", "network" => network, "round" => payload["round"]}
+
+    if Map.has_key?(state.sources, {"drand", network}),
+      do: state |> ask(read) |> elem(1),
+      else: state
+  end
+
   defp usable?(state, chain, network), do: Map.get(state.usable, {chain, network}, false)
 
   defp ledger(network, sequence),
@@ -309,6 +325,25 @@ defmodule Generator.Recorder do
     case Map.fetch!(state.sources, {"bitcoin", network}) do
       {:esplora, url} -> esplora(state, String.trim_trailing(url, "/"), read)
       {:core, url} -> core(state, url, read)
+    end
+  end
+
+  defp fetch(state, %{"kind" => "drand_round", "network" => network, "round" => round}) do
+    {:relay, url} = Map.fetch!(state.sources, {"drand", network})
+    hash = Generator.Drand.chain(network)["chain_hash"]
+    url = "#{String.trim_trailing(url, "/")}/v2/chains/#{hash}/rounds/#{round}"
+
+    with {:ok, body} <- answered(state.transport.(get_request(url)), :maybe, [404, 425]) do
+      case Parse.read(body) do
+        {:ok, %{"round" => ^round, "signature" => signature}} ->
+          found(%{"signature" => signature})
+
+        {:ok, %{"round" => _other}} ->
+          unreachable("an answer for another round")
+
+        _other ->
+          unreachable("an answer that is not a drand round")
+      end
     end
   end
 
@@ -421,10 +456,10 @@ defmodule Generator.Recorder do
     end
   end
 
-  defp get(state, url, absent) do
-    request = %{method: :get, url: url, body: nil, headers: []}
-    answered(state.transport.(request), absent, [404, 400])
-  end
+  defp get(state, url, absent),
+    do: answered(state.transport.(get_request(url)), absent, [404, 400])
+
+  defp get_request(url), do: %{method: :get, url: url, body: nil, headers: []}
 
   # A Bitcoin Core JSON-RPC call; errors -8 (a height out of range) and -5 (no such block)
   # are not found.
@@ -540,6 +575,7 @@ defmodule Generator.Recorder do
   @esplora "https://esplora.stub"
   @core "http://user:secret@core.stub:18443"
   @nist_stub "https://nist.stub"
+  @drand_stub "https://drand.stub"
   @staging "https://staging.stub"
 
   @doc """
@@ -628,7 +664,8 @@ defmodule Generator.Recorder do
       pins: Generator.Case.pins(),
       sources: %{
         {"stellar", "testnet"} => {:horizon, @horizon},
-        {"bitcoin", "regtest"} => bitcoin
+        {"bitcoin", "regtest"} => bitcoin,
+        {"drand", "testnet"} => {:relay, @drand_stub}
       },
       nist: @nist_stub,
       transport: transport,
@@ -945,6 +982,7 @@ defmodule Generator.Recorder do
       rest = under(url, @horizon) -> horizon_stub(world, rest)
       rest = under(url, @esplora) -> esplora_stub(world, rest)
       pulse = under(url, @nist_stub <> "/beacon/2.0/chain/2/pulse/") -> nist_stub(world, pulse)
+      round = under(url, drand_rounds()) -> drand_stub(world, round)
       url == @staging <> "/.well-known/keyring.json" -> {:ok, 200, keyring}
       true -> raise ArgumentError, "the recorder's stub knows no request for #{url}"
     end
@@ -1018,6 +1056,19 @@ defmodule Generator.Recorder do
           "timestamp" => block.time,
           "tx_count" => block.count
         })
+    end
+  end
+
+  defp drand_rounds,
+    do: "#{@drand_stub}/v2/chains/#{Generator.Drand.chain("testnet")["chain_hash"]}/rounds/"
+
+  # A relay of drand testnet: a round not yet produced is HTTP 425 (SPEC.md 10.4).
+  defp drand_stub(world, round) do
+    round = String.to_integer(round)
+
+    case World.answer(world, "drand_round", %{"network" => "testnet", "round" => round}) do
+      %{"outcome" => "found", "value" => value} -> ok(Map.put(value, "round", round))
+      _not_found -> {:ok, 425, "{}"}
     end
   end
 

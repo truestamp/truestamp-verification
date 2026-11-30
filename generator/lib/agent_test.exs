@@ -4,7 +4,10 @@
 defmodule Generator.AgentTest do
   @moduledoc """
   The files of the agent-sufficiency test that the generator writes under agent-test/
-  (SPEC.md 7.4), from the sound proofs under vectors/positive/:
+  (SPEC.md 7.4), from the sound proofs of the model with no drand observation
+  (Generator.Chain.without_drand/1): those of vectors/positive/ as they would be had the
+  chains no drand round, since the test's prompt and sessions do not yet check drand
+  signatures. Every model, replay and regtest block the build makes is that model's.
 
   - `PROMPT.md`: the prompt, read from the fenced block of SPEC.md 7.4, under a license
     comment;
@@ -55,6 +58,7 @@ defmodule Generator.AgentTest do
     Model.Online,
     Parse,
     Pointer,
+    Proofs,
     Registry,
     Replay,
     Replay.World,
@@ -92,8 +96,10 @@ defmodule Generator.AgentTest do
   root of the repository, built from `vectors`, the files under vectors/ by their paths, and
   the failures of its checks.
   """
-  def build(vectors) do
-    sound = sound(vectors)
+  def build(vectors), do: Chain.without_drand(fn -> build_files(vectors) end)
+
+  defp build_files(vectors) do
+    sound = sound()
     keyring = Map.fetch!(vectors, "vectors/keyring.test.json")
     fixtures = Enum.map(@fixtures, &fixture(&1, sound, keyring))
     runs = Enum.flat_map(fixtures, & &1.runs)
@@ -111,12 +117,13 @@ defmodule Generator.AgentTest do
     end
   end
 
-  # The sound proofs, by name: the decoded envelope and the served bytes.
-  defp sound(vectors) do
-    for {"vectors/positive/" <> file, bytes} <- vectors,
-        String.ends_with?(file, ".proof.json"),
+  # The sound proofs of the model without drand, by name, each decoded: the proofs of
+  # vectors/positive/ as they would be with no drand observation in the chains, since the
+  # sessions of the test do not yet check drand (SPEC.md 7.4).
+  defp sound do
+    for {name, %{document: bytes}} <- Proofs.build(Chain.build()),
         into: %{},
-        do: {String.replace_suffix(file, ".proof.json", ""), Parse.decode!(bytes)}
+        do: {name, Parse.decode!(bytes)}
   end
 
   # ---------------------------------------------------------------------------------------

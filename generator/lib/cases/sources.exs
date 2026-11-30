@@ -29,7 +29,10 @@ defmodule Generator.Cases.Sources do
     (`skip sources_incomplete`); over the item with two regtest sources, both tips below height
     222 (`skip not_yet_indexed`) and tips of 233 and 232, a block apart and both final, which
     pass with one candidate; and over the item with two Stellar sources, `b`'s ledger
-    1,000,222, an entropy witness, with another hash (`skip sources_disagree` at SOURCES).
+    1,000,222, an entropy witness, with another hash (`skip sources_disagree` at SOURCES);
+    and, over entropy_drand, two drand testnet relays, `b` answering D0's round with another
+    round's signature, `skip sources_disagree` at SOURCES under the read method of SPEC.md
+    6.5, while the signature method reads no relay and passes.
   - Under `at_least 2` of three Stellar sources, over item-rotation-witness: `c`'s
     transaction read unreachable, which passes on `a` and `b`, and `a`'s and `b`'s memos
     differing beside it (`fail chain_mismatch`).
@@ -50,7 +53,7 @@ defmodule Generator.Cases.Sources do
 
   @behaviour Generator.Cases.Class
 
-  alias Generator.{Case, Chain, Edit, Replay, Spec}
+  alias Generator.{Case, Chain, Drand, Edit, Replay, Spec}
   alias Generator.Replay.World
 
   @codes ~w(sources_disagree sources_incomplete)
@@ -64,6 +67,7 @@ defmodule Generator.Cases.Sources do
 
   @stellar {"stellar", "testnet"}
   @regtest {"bitcoin", "regtest"}
+  @drand {"drand", "testnet"}
 
   # Rows of CHAIN, SOURCES and WINDOW, each {status, code, part, step}.
   @kec_info {"info", "not_attributable", @ske, "CHAIN"}
@@ -71,6 +75,7 @@ defmodule Generator.Cases.Sources do
   @window_none {"info", "window_not_established", nil, "WINDOW"}
 
   # The edges the world gives, each {basis, instant}.
+  @s207 {"stellar_ledger_close_read", "2026-09-26T01:47:15Z"}
   @s222 {"stellar_ledger_close_read", "2026-09-26T01:48:30Z"}
   @s255 {"stellar_ledger_close_read", "2026-09-26T01:51:15Z"}
   @s267 {"stellar_ledger_close_read", "2026-09-26T01:52:15Z"}
@@ -172,8 +177,36 @@ defmodule Generator.Cases.Sources do
           }),
         edges: {@n018, @s255},
         rows: [@kec_info, {"skip", "sources_disagree", @witness_stellar, "SOURCES"}]
-      )
+      ),
+      drand_disagree(sound, world)
     ]
+  end
+
+  # Two drand testnet relays under `all`, over entropy_drand, `b` answering D0's round with
+  # the next round's signature. Under the read method of SPEC.md 6.5, a pass beside a fail:
+  # `skip sources_disagree` at SOURCES, and no submitted-after edge. Under the signature method
+  # no drand relay is read, and D0's signature gives the edge.
+  defp drand_disagree(sound, world) do
+    %{proof: proof, path: path} = sound["entropy_drand"]
+    e = "/subject/entropy"
+    round = {"drand_round", %{"network" => "testnet", "round" => Drand.d0()}}
+    other = Drand.real!("testnet", Drand.d0() + 1)
+    disagree = {"skip", "sources_disagree", e, "SOURCES"}
+
+    passes("sources-all-drand_disagree", path,
+      sources: %{@drand => {"all", ~w(a b)}},
+      replay:
+        replay(world, proof, %{@drand => ~w(a b)}, %{
+          {"b", round} => &%{&1 | "signature" => other}
+        }),
+      edges: {{"drand_round_signed", Drand.round_text("testnet", Drand.d0())}, @s207},
+      rows: [@kec_info],
+      read: [
+        defect: {:passes, [disagree]},
+        edges: {nil, @s207},
+        online_rows: [@kec_info, disagree]
+      ]
+    )
   end
 
   # Under `at_least 2` of three.
@@ -419,6 +452,8 @@ defmodule Generator.Cases.Sources do
 
     case Map.get(answers, {name, identity({chain, network})}) do
       _identity when kind in ~w(bitcoin_identity stellar_identity) -> true
+      # A drand relay has no identity read (SPEC.md 9 and 13.2).
+      _none when chain == "drand" -> true
       %{"outcome" => "found", "value" => value} -> Replay.allowed?(chain, network, value)
       _no_usable_answer -> false
     end

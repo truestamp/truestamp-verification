@@ -124,6 +124,43 @@ defmodule Truestamp.Verification.VectorsLayoutTest do
     end
   end
 
+  test "corpus/drand.json holds cases of DrandVerify in the form section 13.2 gives" do
+    chains = @root |> Path.join("spec/drand-chains.json") |> StrictJSON.read_data!()
+    corpus = read("corpus/drand.json")
+    ids = Enum.map(corpus, & &1["id"])
+
+    assert corpus != []
+    assert ids == Enum.uniq(ids)
+
+    for c <- corpus do
+      members =
+        if c["verify"] == "fail",
+          do: ~w(about id network round signature step verify),
+          else: ~w(about id network round signature verify)
+
+      assert Enum.sort(Map.keys(c)) == members, c["id"]
+      assert c["verify"] in ["pass", "fail"], c["id"]
+      assert Map.has_key?(chains, c["network"]), c["id"]
+      assert is_integer(c["round"]) and c["round"] >= 1, c["id"]
+      assert c["signature"] =~ ~r/\A[0-9a-f]{96}\z/, c["id"]
+      assert is_binary(c["about"]) and c["about"] != "", c["id"]
+      if c["verify"] == "fail", do: assert(c["step"] in 2..7, c["id"])
+    end
+
+    # Real rounds of both chains pass, and every step past the first refuses something.
+    passing = for %{"verify" => "pass", "network" => network} <- corpus, uniq: true, do: network
+    assert Enum.sort(passing) == Enum.sort(Map.keys(chains))
+    steps = for %{"verify" => "fail", "step" => step} <- corpus, uniq: true, do: step
+    assert Enum.sort(steps) == [2, 3, 4, 5, 7]
+  end
+
+  test "cases.json gives expected_read only where the read method's output differs" do
+    for c <- cases(), Map.has_key?(c, "expected_read") do
+      assert c["expected_read"] != c["expected"], c["id"]
+      assert Map.has_key?(c["expected_read"], "code") == Map.has_key?(c["expected"], "code")
+    end
+  end
+
   test "corpus/replay/ holds the replay file of each online case, by the id of a case that names it, and no other" do
     online =
       for %{"config" => %{"online" => path}, "id" => id} <- cases(), do: {id, path}

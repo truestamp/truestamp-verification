@@ -31,7 +31,7 @@ defmodule Generator.Mutations do
   @w "/witnesses/block"
   @ske "/signing_key_event/block"
   @root "/block/record/merkle_root"
-  @sources ~w(bitcoin nist stellar)
+  @sources ~w(bitcoin drand nist stellar)
 
   # The public key of 32 bytes 0x01 and 0x00 after it: the identity, a small-order key.
   @identity Bytes.b64u(<<1, 0::248>>)
@@ -106,8 +106,10 @@ defmodule Generator.Mutations do
     ])
   end
 
-  # A payload value of each source that only its entropy_hash reads offline.
+  # A value of each source's object that only its entropy_hash reads offline: for drand, its
+  # `network`, since DrandVerify takes the key of the run's pin, never of the object.
   defp payload("nist"), do: "/payload/pulse/outputValue"
+  defp payload("drand"), do: "/network"
   defp payload(_stellar_or_bitcoin), do: "/payload/hash"
 
   # The subject's hashes, and the root and size of its walk.
@@ -128,7 +130,7 @@ defmodule Generator.Mutations do
   end
 
   # A beacon observation's hashes, and the root and size of its walk, of which the beacon has
-  # three to one root.
+  # four to one root.
   defp observation(source) do
     o = "/observations/entropy_" <> source
     q = o <> "/inclusion_proof"
@@ -140,9 +142,17 @@ defmodule Generator.Mutations do
        &flip(&1, o <> "/observation_hash")},
       {:observation_root, {@root, q}, "beacon", &flip(&1, q <> "/path/0")},
       {:observation_tree_size, q <> "/tree_size", "beacon",
-       &resize(&1, q, {"observation_hash", o <> "/record"})}
+       &(&1 |> three(source) |> resize(q, {"observation_hash", o <> "/record"}))}
     ]
   end
+
+  # The beacon's four leaves fit no other tree_size at the last two places, so the size of a
+  # Stellar or Bitcoin observation is changed in the beacon less D0, where it is the middle or
+  # the last of three (Generator.Edit.drop_observation/2).
+  defp three(proof, source) when source in ~w(bitcoin stellar),
+    do: drop_observation(proof, "entropy_drand")
+
+  defp three(proof, _source), do: proof
 
   # Each block position's hash and genesis rows: the genesis block h0 at /block, and the
   # second chain's genesis block k0 at the other two. A genesis height of 1 at
@@ -283,7 +293,26 @@ defmodule Generator.Mutations do
          |> recommit("/block"))},
       {:key_event_link, public_key, "item-genesis-witness",
        &(&1 |> introduce(@ske, Bytes.b64u(Keys.public_key(Seeds.genesis()))) |> recommit(@ske))}
-      | Enum.map(@sources, &witness_entropy/1) ++ chain_order()
+      | Enum.map(@sources, &witness_entropy/1) ++ chain_order() ++ drand_signatures()
+    ]
+  end
+
+  # A drand object's signature put in place of a real round's, one bit flipped, with every hash
+  # above it made to agree, at each position a drand object can take (SPEC.md 10.2 step 9 (f)).
+  defp drand_signatures do
+    flipped = Generator.Drand.refusal("flipped_bit").signature
+
+    [
+      {:drand_signature, "/subject/entropy/payload/signature", "entropy_drand",
+       &(&1 |> put("/subject/entropy/payload/signature", flipped) |> resubject())},
+      {:drand_signature, "/witnesses/entropy_drand/payload/signature", "item",
+       &(&1
+         |> put("/witnesses/entropy_drand/payload/signature", flipped)
+         |> rewitness("entropy_drand"))},
+      {:drand_signature, "/observations/entropy_drand/entropy/payload/signature", "beacon",
+       &(&1
+         |> put("/observations/entropy_drand/entropy/payload/signature", flipped)
+         |> reobservation("entropy_drand"))}
     ]
   end
 

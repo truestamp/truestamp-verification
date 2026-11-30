@@ -32,8 +32,9 @@ defmodule Generator.Cases.Shape do
       place spec/schema.json gives the class UUID7 has one (Generator.Cases checks that), at
       that value (@newlines);
     - `shape_invalid` for a value of the right length with one character off its class, at
-      it: a key id with a capital, a NIST `outputValue` with a lowercase letter, and a
-      `handover_signature` whose last character sets a bit the 64 octets do not use;
+      it: a key id with a capital, a NIST `outputValue` with a lowercase letter, a
+      `handover_signature` whose last character sets a bit the 64 octets do not use, and a
+      drand `signature` with a capital;
     - `shape_invalid` for each optional member other than `environment` as null, at it:
       `constructions`, `signing_key_event`, a rotation's `prerotation_commitment` and an
       emergency rotation's `handover_signature`;
@@ -151,6 +152,8 @@ defmodule Generator.Cases.Shape do
      {:witness, "entropy_nist"}},
     {"ascii16", "item", "/witnesses/entropy_nist/payload/pulse/version",
      {:witness, "entropy_nist"}},
+    {"drandsig", "item", "/witnesses/entropy_drand/payload/signature",
+     {:witness, "entropy_drand"}},
     {"network", "item", "/commitments/stellar/network", :none}
   ]
 
@@ -184,6 +187,13 @@ defmodule Generator.Cases.Shape do
     ],
     "shape-newline-network" => [
       {"network_mismatch", "/commitments/stellar/network", "POLICY"}
+    ],
+    # A drand signature off DRANDSIG fails step 1 of DrandVerify (SPEC.md 6.5).
+    "shape-newline-drandsig" => [
+      {"drand_signature_invalid", "/witnesses/entropy_drand/payload/signature", "DERIVE"}
+    ],
+    "shape-wrong_character-drandsig" => [
+      {"drand_signature_invalid", "/witnesses/entropy_drand/payload/signature", "DERIVE"}
     ],
     "shape-null-signing_key_event" => [
       {"key_event_mismatch", @k_event <> "/public_key", "DERIVE"}
@@ -358,7 +368,9 @@ defmodule Generator.Cases.Shape do
        &capital/1},
       {"nisthex", "item", "/witnesses/entropy_nist/payload/pulse/outputValue",
        {:witness, "entropy_nist"}, &lower/1},
-      {"b64u64", "item", @k_event <> "/handover_signature", {:block, @k}, &unused_bit/1}
+      {"b64u64", "item", @k_event <> "/handover_signature", {:block, @k}, &unused_bit/1},
+      {"drandsig", "item", "/witnesses/entropy_drand/payload/signature",
+       {:witness, "entropy_drand"}, &capital/1}
     ]
     |> Enum.map(fn {class, name, pointer, agreeing, change} ->
       proof = sound[name].proof

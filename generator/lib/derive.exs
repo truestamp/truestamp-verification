@@ -13,16 +13,21 @@ defmodule Generator.Derive do
   under the attribution `truestamp`, and `info` with the code `not_attributable` under any
   other (SPEC.md 10.3), so the engine takes the run's attribution.
 
+  Under the signature method of SPEC.md 6.5, DERIVE also checks each drand entropy object's
+  signature, part (f), under the key of the chain the run's drand entropy pin names; under the
+  read method it makes no such row. The generator does no BLS: Generator.Drand.verify/3 says
+  whether DrandVerify passes, from the real rounds it holds and the refusals made from them.
+
   Rows are sorted by the document order of their parts; rows that share a part keep the order
-  of their checks, (a) to (e) and each table's rows, and LINK_INCLUSION's root rows at one
+  of their checks, (a) to (f) and each table's rows, and LINK_INCLUSION's root rows at one
   `merkle_root` follow the document order of their inclusion proofs (SPEC.md 10.2). A row is
   written here as `{check, order, part, construction, inputs}`, where `order` is the section,
-  (a) as 1 to (e) as 5, and the row's place in its table.
+  (a) as 1 to (f) as 6, and the row's place in its table.
   """
 
   import Bitwise
 
-  alias Generator.{BitcoinParse, Bytes, Classes, Keys, Merkle, Pointer, Registry, Spec}
+  alias Generator.{BitcoinParse, Bytes, Classes, Drand, Keys, Merkle, Pointer, Registry, Spec}
 
   # Every check, by the name the coverage check uses, in SPEC.md's order.
   @checks ~w(claims_hash item_hash subject_entropy_hash subject_observation_hash
@@ -36,7 +41,7 @@ defmodule Generator.Derive do
              subject_root subject_tree_size observation_root observation_tree_size
              commitment_root commitment_tree_size key_commitment_root key_commitment_tree_size
              witness_block witness_entropy head key_event_link chain_order_stellar
-             chain_order_bitcoin)a
+             chain_order_bitcoin drand_signature)a
 
   # The checks whose rows never enter the trace, whatever the class of their part (SPEC.md 10.6).
   @never_traced ~w(head key_event_link chain_order_stellar chain_order_bitcoin)a
@@ -58,10 +63,19 @@ defmodule Generator.Derive do
 
   @doc """
   Every DERIVE row of `proof`, whose envelope's K is the 32 octets `k`, in DERIVE's order, in
-  a run whose attribution is `attribution` (SPEC.md 10.5).
+  a run whose attribution is `attribution` (SPEC.md 10.5). `drand` is the run's drand method
+  (SPEC.md 6.5): `{:signature, network}`, with `network` its drand entropy pin, or `:read`. It
+  is the signature method under the pin `testnet` of the environment `test` unless given.
   """
-  def rows(proof, k, attribution) do
-    [subjects(proof), blocks(proof), epochs(proof), bitcoin(proof), links(proof, k, attribution)]
+  def rows(proof, k, attribution, drand \\ {:signature, "testnet"}) do
+    [
+      subjects(proof),
+      blocks(proof),
+      epochs(proof),
+      bitcoin(proof),
+      links(proof, k, attribution),
+      drand(proof, drand)
+    ]
     |> List.flatten()
     |> Enum.sort_by(&{doc_key(proof, &1.part), &1.order, doc_key(proof, &1.q)})
   end
@@ -537,5 +551,46 @@ defmodule Generator.Derive do
        ["/commitments/bitcoin/height"]}
 
     row(proof, spec, entry["height"], height <= entry["height"])
+  end
+
+  @doc """
+  The pointers of the drand entropy objects `proof` carries, at /subject/entropy,
+  /witnesses/entropy_drand and /observations/entropy_drand/entropy: each entropy object whose
+  `source` is `drand`, wherever an entropy object can be.
+  """
+  def drand_objects(proof) when is_map(proof) do
+    subject = ["/subject/entropy"]
+
+    witnesses =
+      for {name, _object} <- members(proof["witnesses"]),
+          name != "block",
+          do: "/witnesses/" <> name
+
+    observations =
+      for {name, _observation} <- members(proof["observations"]),
+          do: "/observations/#{name}/entropy"
+
+    for e <- subject ++ witnesses ++ observations,
+        match?(%{"source" => "drand"}, get(proof, e)),
+        do: e
+  end
+
+  def drand_objects(_proof), do: []
+
+  defp members(map) when is_map(map), do: map
+  defp members(_other), do: %{}
+
+  # (f) drand signatures, under the signature method only: DrandVerify under the key of the
+  # chain of the run's pin, whatever the object's own `network` says (SPEC.md 10.2 step 9).
+  defp drand(_proof, :read), do: []
+
+  defp drand(proof, {:signature, network}) do
+    for e <- drand_objects(proof) do
+      part = e <> "/payload/signature"
+      round = get(proof, e <> "/payload/round")
+      signature = get(proof, part)
+      spec = {:drand_signature, {6, 1}, part, "drand", [e <> "/payload/round", part]}
+      row(proof, spec, signature, Drand.verify(network, round, signature) == :pass)
+    end
   end
 end

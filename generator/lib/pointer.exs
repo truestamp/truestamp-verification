@@ -90,7 +90,7 @@ defmodule Generator.Classes do
 
   defp holds?("walked", %{"type" => type} = proof, _segments),
     do:
-      type in ~w(item entropy_nist entropy_stellar entropy_bitcoin) or
+      type in ~w(item entropy_nist entropy_stellar entropy_bitcoin entropy_drand) or
         proof["observations"] not in [nil, %{}]
 
   defp holds?("genesis_block", proof, segments),

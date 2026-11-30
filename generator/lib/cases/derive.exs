@@ -25,7 +25,8 @@ defmodule Generator.Cases.Derive do
     `epoch_hash` and epoch `merkle_root`; each `witness_hashes` entry; and each Bitcoin
     `transaction_hash`, `header_hash`, `header_merkle_root` and `header_time` at both
     positions. So do one character of `claims` changed, at `/subject/record/claims_hash`, and
-    a beacon observation that is not a leaf of its block (N1, of h4, in place of N0), at
+    a beacon observation that is not a leaf of its block (N1, of h4, in place of N0, in the
+    beacon less D0, so that every walk keeps its size), at
     `/block/record/merkle_root`. Each `tree_size` is a committed leaf count case.
   - **Paths** (`paths-`). A `path` node changed; a `leaf_index` changed so that the walk takes
     another route to another root; a `leaf_index` equal to `tree_size`; and a `path` one node
@@ -38,10 +39,12 @@ defmodule Generator.Cases.Derive do
   - **The committed leaf count** (`leaf_count-`). At the block level for a subject and a
     beacon observation, and at the epoch level for each chain's entry at both positions: a
     `tree_size` other than its record's `leaf_count` whose walk still reaches the root (4, for
-    the first or the middle of three leaves; for a subject, S1 of entropy_stellar), and the
-    moved leaf index (the last of three leaves presented as `{"leaf_index": 1, "tree_size":
-    2}`; for a subject, I of item), each at that `tree_size`, every walk but the moved one's
-    keeping its `leaf_index`. A /signing_key_event entry of the sound set walks from h5,
+    the first or the middle of three leaves; for a subject, S1 of entropy_stellar; for an
+    observation, N0, the first of the beacon's four, at 3), and the moved leaf index (the last
+    of three leaves presented as `{"leaf_index": 1, "tree_size": 2}`; for a subject, I of item;
+    for an observation, B1 of the beacon less D0, whose tree is built again from the other
+    three), each at that `tree_size`, every walk but the moved one's keeping its
+    `leaf_index`. A /signing_key_event entry of the sound set walks from h5,
     the last of E2's three leaves, or from k0, the first of F1's two, and neither path fits
     another size, so the `tree_size` lie there starts from block with E2's leaves put in the
     order h5, h3, h4, the root, the epoch hash and the Bitcoin transaction made to agree, and
@@ -134,7 +137,7 @@ defmodule Generator.Cases.Derive do
   @kem "key_event_mismatch"
   @ov "ordering_violation"
   @bei "bitcoin_evidence_invalid"
-  @sources ~w(bitcoin nist stellar)
+  @sources ~w(bitcoin drand nist stellar)
 
   # The public key of 32 bytes 0x01 and 0x00 after it: the identity, a small-order key.
   @identity Bytes.b64u(<<1, 0::248>>)
@@ -241,7 +244,10 @@ defmodule Generator.Cases.Derive do
       Enum.map(@geneses, &block_values/1),
       {"declared-merkle_root", @alone, {@dm, @root}, &(&1 |> flip(@root) |> recommit("/block"))},
       Enum.map(@entries, &epoch_values/1),
-      Enum.map(~w(block entropy_bitcoin entropy_nist entropy_stellar), &witness_value/1),
+      Enum.map(
+        ~w(block entropy_bitcoin entropy_drand entropy_nist entropy_stellar),
+        &witness_value/1
+      ),
       bitcoin_values()
     ])
   end
@@ -281,9 +287,14 @@ defmodule Generator.Cases.Derive do
     ]
   end
 
-  # The beacon with N1, an observation that h4 holds, in place of N0, which h1 holds.
-  defp not_a_leaf(proof, sound),
-    do: put(proof, "/observations/entropy_nist", sound["entropy_nist"].proof["subject"])
+  # The beacon less D0, whose /block holds three leaves, with N1, an observation that h4 holds,
+  # the first of its three leaves, in place of N0, which h1 holds: every walk keeps a
+  # tree_size of three.
+  defp not_a_leaf(proof, sound) do
+    proof
+    |> drop_observation("entropy_drand")
+    |> put("/observations/entropy_nist", sound["entropy_nist"].proof["subject"])
+  end
 
   # A block position's hash, in item at /witnesses/block and in block at the others, and its
   # genesis rows, at the genesis blocks.
@@ -388,9 +399,13 @@ defmodule Generator.Cases.Derive do
          move: false
        )},
       {"leaf_count-moved_index-observation", "beacon", {@dm, bitcoin <> "/tree_size"},
-       &moved(&1, bitcoin)},
+       &(&1 |> drop_observation("entropy_drand") |> moved(bitcoin))},
       {"leaf_count-record-observation", "beacon", {:fails, roots},
-       &(&1 |> alone("entropy_bitcoin") |> moved(bitcoin) |> recount())}
+       &(&1
+         |> drop_observation("entropy_drand")
+         |> alone("entropy_bitcoin")
+         |> moved(bitcoin)
+         |> recount())}
       | Enum.flat_map(@entries, &entry_count(&1, sound))
     ]
   end

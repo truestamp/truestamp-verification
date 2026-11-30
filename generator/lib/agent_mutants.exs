@@ -186,10 +186,12 @@ defmodule Generator.AgentTest.Mutants do
   end
 
   defp model do
-    case Process.get({__MODULE__, :model}) do
+    key = {__MODULE__, :model, Chain.drand?()}
+
+    case Process.get(key) do
       nil ->
         model = Chain.build()
-        Process.put({__MODULE__, :model}, model)
+        Process.put(key, model)
         model
 
       model ->

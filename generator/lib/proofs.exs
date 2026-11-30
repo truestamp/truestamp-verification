@@ -11,8 +11,9 @@ defmodule Generator.Proofs do
   | Name | /block | Its subject | /witnesses/block |
   |---|---|---|---|
   | block | h0, genesis | h0 | |
-  | beacon | h1 | the observations N0, S0 and B1, the last of the block's three leaves | |
+  | beacon | h1 | the observations N0, D0, S0 and B1, the last of the block's four leaves | |
   | entropy_bitcoin | h1 | B1 | |
+  | entropy_drand | h1 | D0, the second of the block's four leaves | |
   | block-emergency-rotation | h2, an emergency rotation with no handover signature | h2 | |
   | beacon-empty | h3, prerotation | no observation | |
   | item | h4 | I, the last of the block's three leaves | h3, prerotation |
@@ -40,6 +41,7 @@ defmodule Generator.Proofs do
     "block-emergency-rotation" => {"block", :first, 2, nil},
     "block-rotation" => {"block", :first, 5, nil},
     "entropy_bitcoin" => {"entropy_bitcoin", :first, 1, :b1},
+    "entropy_drand" => {"entropy_drand", :first, 1, :d0},
     "entropy_nist" => {"entropy_nist", :first, 4, :n1},
     "entropy_stellar" => {"entropy_stellar", :first, 4, :s1},
     "item" => {"item", :first, 4, :i},
@@ -47,15 +49,22 @@ defmodule Generator.Proofs do
     "item-rotation-witness" => {"item", :first, 6, :k}
   }
 
-  @doc "Each positive proof's served bytes and trace rows, by its name, from the model."
+  @doc """
+  Each positive proof's served bytes and trace rows, by its name, from the model: every proof
+  whose subject the model holds, so a model with no drand observation (Generator.Chain.build/1)
+  gives every proof but entropy_drand.
+  """
   def build(model) do
     constructions = constructions()
     handovers = handovers(model)
 
-    Map.new(@proofs, fn {name, {type, chain, height, subject}} ->
-      proof = proof(type, Map.fetch!(model.chains, chain), height, subject, constructions)
+    for {name, {type, chain, height, subject}} <- @proofs,
+        chain = Map.fetch!(model.chains, chain),
+        subject == nil or Map.has_key?(chain.subjects, subject),
+        into: %{} do
+      proof = proof(type, chain, height, subject, constructions)
       {name, %{document: served(proof), trace: Trace.rows(proof, handovers)}}
-    end)
+    end
   end
 
   # The one accepted constructions text, from its file under spec/constructions/.

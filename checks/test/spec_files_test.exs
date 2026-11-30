@@ -252,16 +252,25 @@ defmodule Truestamp.Verification.SpecFilesTest do
         )
 
       assert Map.keys(rows) ==
-               Enum.sort(~w(item entropy_nist entropy_stellar entropy_bitcoin block beacon))
-
-      # The constructions text in full is 8,597 octets longer than its reference, and the
-      # reference 140 longer than none, whatever the proof.
-      for {proof, [full, reference, none, _worst]} <- rows do
-        assert full - reference == 8_597, proof
-        assert reference - none == 140, proof
-      end
+               Enum.sort(
+                 ~w(item entropy_nist entropy_stellar entropy_bitcoin entropy_drand block beacon)
+               )
 
       text = String.replace(spec_md(), ~r/\s+/, " ")
+
+      # The constructions text in full is longer than its reference by what section 7.3 says
+      # reference mode saves, and the reference 140 longer than none, whatever the proof.
+      [saved, none_saves] =
+        ~r/Reference mode saves ([0-9,]+) octets per proof, and `none` ([0-9,]+) more/
+        |> Regex.run(text, capture: :all_but_first)
+        |> Enum.map(&octets/1)
+
+      assert none_saves == 140
+
+      for {proof, [full, reference, none, _worst]} <- rows do
+        assert full - reference == saved, proof
+        assert reference - none == 140, proof
+      end
 
       [claims] =
         Regex.run(~r/\*\*Worst:\*\* ([0-9,]+)-octet claims/, text, capture: :all_but_first)
@@ -279,8 +288,8 @@ defmodule Truestamp.Verification.SpecFilesTest do
 
       # Each bound is the worst item of its mode less its claims.
       assert octets(full) == worst - claims
-      assert octets(reference) == worst - 8_597 - claims
-      assert octets(none) == worst - 8_597 - 140 - claims
+      assert octets(reference) == worst - saved - claims
+      assert octets(none) == worst - saved - 140 - claims
 
       assert octets(staging) == byte_size(marker)
       assert marker == ~s("environment":"staging",)
@@ -728,11 +737,16 @@ defmodule Truestamp.Verification.SpecFilesTest do
     test "the network names and environments are those of section 2.4" do
       rows = table_after("| Class | Pattern or rule | Used for |")
       [[_, network, _]] = Enum.filter(rows, &(hd(&1) == "NETWORK"))
-      [stellar, bitcoin] = network |> String.split(" (never") |> hd() |> String.split("; ")
+      [stellar, bitcoin, drand] = network |> String.split(" (never") |> hd() |> String.split("; ")
+
+      assert "Stellar " <> _ = stellar
+      assert "Bitcoin " <> _ = bitcoin
+      assert "drand " <> _ = drand
 
       assert read("networks.json") == %{
                "stellar" => backticked(stellar),
-               "bitcoin" => backticked(bitcoin)
+               "bitcoin" => backticked(bitcoin),
+               "drand" => backticked(drand)
              }
 
       assert read("encodings.json")["NETWORK"]["values_by_chain"] == read("networks.json")
@@ -752,13 +766,23 @@ defmodule Truestamp.Verification.SpecFilesTest do
       assert Enum.sort(Map.keys(table)) == Enum.sort(environments)
       networks = read("networks.json")
 
-      for {_e_v, row} <- table, {_kind, chains} <- row do
-        assert Enum.sort(Map.keys(chains)) == Enum.sort(Map.keys(networks))
+      # drand is an entropy source and never a commitment chain (section 9): it has an
+      # entropy pin in every row and a commitment pin in none.
+      chains_of = %{
+        "commitment" => ~w(bitcoin stellar),
+        "entropy" => Enum.sort(Map.keys(networks))
+      }
+
+      assert "drand" in chains_of["entropy"]
+
+      for {_e_v, row} <- table, {kind, chains} <- row do
+        assert Enum.sort(Map.keys(chains)) == Map.fetch!(chains_of, kind)
         assert Enum.all?(chains, fn {chain, net} -> net in Map.fetch!(networks, chain) end)
       end
 
-      assert table["prod"]["commitment"] == Map.new(networks, fn {c, [n | _]} -> {c, n} end)
-      assert table["prod"]["entropy"] == table["prod"]["commitment"]
+      production = Map.new(networks, fn {c, [n | _]} -> {c, n} end)
+      assert table["prod"]["commitment"] == Map.take(production, ~w(bitcoin stellar))
+      assert table["prod"]["entropy"] == production
     end
   end
 
@@ -768,6 +792,46 @@ defmodule Truestamp.Verification.SpecFilesTest do
     ~r/(\w+) `(\w+)`/
     |> Regex.scan(cell, capture: :all_but_first)
     |> Map.new(fn [chain, network] -> {String.downcase(chain), network} end)
+  end
+
+  describe "drand-chains.json" do
+    # Section 6.5's load checks, made here on the file itself: the checks a verifier makes on
+    # its compiled copy that need no curve arithmetic.
+    test "holds a chain for each drand network, each in the form section 9 gives it" do
+      chains = read("drand-chains.json")
+      assert Enum.sort(Map.keys(chains)) == Enum.sort(read("networks.json")["drand"])
+
+      for {network, chain} <- chains do
+        assert Enum.sort(Map.keys(chain)) ==
+                 ~w(beacon_id chain_hash genesis_seed genesis_time period public_key scheme),
+               network
+
+        assert chain["chain_hash"] =~ ~r/\A[0-9a-f]{64}\z/, network
+        assert chain["genesis_seed"] =~ ~r/\A[0-9a-f]{64}\z/, network
+        assert chain["public_key"] =~ ~r/\A[0-9a-f]{192}\z/, network
+        assert is_integer(chain["genesis_time"]) and chain["genesis_time"] >= 0, network
+        assert is_binary(chain["beacon_id"]) and chain["beacon_id"] =~ ~r/\A[\x20-\x7e]+\z/
+        refute chain["beacon_id"] == "default", network
+      end
+    end
+
+    test "passes the load checks of section 6.5: the scheme, the period and the chain hash" do
+      for {network, chain} <- read("drand-chains.json") do
+        assert chain["scheme"] == "bls-unchained-g1-rfc9380", network
+        assert is_integer(chain["period"]) and chain["period"] >= 1, network
+
+        # drand's construction of a chain's hash: SHA-256 of uint32_be(period) ||
+        # int64_be(genesis_time) || public_key || genesis_seed || beacon_id.
+        preimage =
+          <<chain["period"]::unsigned-big-32, chain["genesis_time"]::signed-big-64>> <>
+            Base.decode16!(chain["public_key"], case: :lower) <>
+            Base.decode16!(chain["genesis_seed"], case: :lower) <> chain["beacon_id"]
+
+        assert Base.encode16(:crypto.hash(:sha256, preimage), case: :lower) ==
+                 chain["chain_hash"],
+               network
+      end
+    end
   end
 
   describe "schema.json" do
@@ -1153,7 +1217,7 @@ defmodule Truestamp.Verification.SpecFilesTest do
       {"a member in an epoch record",
        put_in(item, ["proof", "commitments", "stellar", "epoch", "record", "x"], 1)},
       {"a commitment without its epoch", pop(item, ["proof", "commitments", "stellar", "epoch"])},
-      {"a fourth observation",
+      {"a fifth observation",
        put_in(
          s["beacon"],
          ["proof", "observations", "entropy_x"],
@@ -1291,8 +1355,8 @@ defmodule Truestamp.Verification.SpecFilesTest do
 
   defp entropy_class(segments, leaf) do
     cond do
-      leaf in ~w(network chainIndex pulseIndex sequence) -> "CHAIN POINTER"
-      leaf in ~w(source outputValue timeStamp closed_at height time) -> "PREIMAGE"
+      leaf in ~w(network chainIndex pulseIndex sequence round) -> "CHAIN POINTER"
+      leaf in ~w(source outputValue timeStamp closed_at height time signature) -> "PREIMAGE"
       leaf == "version" -> "RECORDED"
       leaf == "hash" and "entropy_stellar" in segments -> "PREIMAGE"
       leaf == "hash" and "entropy_bitcoin" in segments -> "CHAIN POINTER"

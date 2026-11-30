@@ -21,6 +21,7 @@ defmodule Truestamp.Verification.PositiveVectorsTest do
     "block-emergency-rotation" => "block",
     "block-rotation" => "block",
     "entropy_bitcoin" => "entropy_bitcoin",
+    "entropy_drand" => "entropy_drand",
     "entropy_nist" => "entropy_nist",
     "entropy_stellar" => "entropy_stellar",
     "item" => "item",

@@ -1,0 +1,125 @@
+{
+  "about": "Known answers for drand (SPEC.md 6.5), which the generator cannot compute: it does no BLS12-381 arithmetic. rounds holds real rounds of the two chains spec/drand-chains.json pins, each as two of that chain's public relays served it on the day captured, the same signature from both. constructions holds the byte strings of the refusals that need curve arithmetic, each with where it came from and the step of DrandVerify that refuses it. Before they were kept, every round was checked to verify under its chain's key, every construction to fail at its step, and every round's randomness to be SHA-256 of its signature, with py_ecc, an implementation independent of the generator and of drand-ex. The generator builds every other refusal from these bytes itself (lib/drand.exs).",
+  "captured": "2026-11-30",
+  "constructions": [
+    {
+      "about": "round 33718272's signature with the lowest bit of its last byte flipped: x^3 + 4 is a square, and the point it decodes to is on the curve but outside G1",
+      "from": "the flip of round 33718272's signature; its step found with py_ecc",
+      "id": "flipped_bit",
+      "network": "testnet",
+      "round": 33718272,
+      "signature": "a0e29060d8362d6d49fdb4c925ff8e18150f02f507ac9a71b70e8df572957bb16425753b7f95069f84e99d3731365fa6",
+      "step": 5
+    },
+    {
+      "about": "the least x above the x of round 33718272's signature for which x^3 + 4 is not a square mod p, the signature's flags kept",
+      "from": "found with drand-ex's test/support/curve.ex, whose Drand.Test.Curve.decode/1 refuses it at the square root; confirmed with py_ecc",
+      "id": "no_square_root",
+      "network": "testnet",
+      "round": 33718272,
+      "signature": "a0e29060d8362d6d49fdb4c925ff8e18150f02f507ac9a71b70e8df572957bb16425753b7f95069f84e99d3731365faa",
+      "step": 4
+    },
+    {
+      "about": "round 33718272's signature plus the G1 point (0, 2) of order 3: on the curve, outside G1, and it satisfies the pairing check of step 7 for that round, so only step 5 refuses it",
+      "from": "the construction of G1_TORSION in drand-ex's native/drand_nif/src/tests.rs (a genuine signature plus (0, 2)) applied to round 33718272 with py_ecc, which gives drand-ex's own G1_TORSION from mainnet round 1",
+      "id": "torsion",
+      "network": "testnet",
+      "round": 33718272,
+      "signature": "a12107742b0c28f63d5932edfae5eac32fe0a891d71a74283a737c7eb8e6b1095e1c52673d12d3c66882b5d75c8f9fee",
+      "step": 5
+    },
+    {
+      "about": "mainnet round 1's signature plus the G1 point (0, 2) of order 3",
+      "from": "G1_TORSION in drand-ex's native/drand_nif/src/tests.rs and @g1_torsion in its test/drand/native_test.exs, copied as it is",
+      "id": "torsion-mainnet",
+      "network": "mainnet",
+      "round": 1,
+      "signature": "acedaadb2e90078ab06cdef0e3f8baa9b4ad2a5dfa23f1cf3dc2102f8a33224e57ab9d158ab300a7601746263cf62e68",
+      "step": 5
+    }
+  ],
+  "rounds": [
+    {
+      "network": "testnet",
+      "relays": [
+        "https://pl-us.testnet.drand.sh/cc9c398442737cbd141526600919edd69f1d6f9b4adb67e4d912fbc64341a9a5/public/1",
+        "https://pl-eu.testnet.drand.sh/v2/chains/cc9c398442737cbd141526600919edd69f1d6f9b4adb67e4d912fbc64341a9a5/rounds/1"
+      ],
+      "round": 1,
+      "signature": "81d347e1c4be0e4277112de281d3a52aa1190bbd2f0ad7954e22799d168e61b60b4a0c46fc5a2777963cb739a0243e21"
+    },
+    {
+      "network": "testnet",
+      "relays": [
+        "https://pl-us.testnet.drand.sh/cc9c398442737cbd141526600919edd69f1d6f9b4adb67e4d912fbc64341a9a5/public/1000",
+        "https://pl-eu.testnet.drand.sh/v2/chains/cc9c398442737cbd141526600919edd69f1d6f9b4adb67e4d912fbc64341a9a5/rounds/1000"
+      ],
+      "round": 1000,
+      "signature": "95eefb5d443bb029594b17c83bc20aa5976997cb62cd07bd9f77e66089d49e02292d5f329fd0219daf11ff61ffafe6fe"
+    },
+    {
+      "network": "testnet",
+      "relays": [
+        "https://pl-us.testnet.drand.sh/cc9c398442737cbd141526600919edd69f1d6f9b4adb67e4d912fbc64341a9a5/public/33718271",
+        "https://pl-eu.testnet.drand.sh/v2/chains/cc9c398442737cbd141526600919edd69f1d6f9b4adb67e4d912fbc64341a9a5/rounds/33718271"
+      ],
+      "round": 33718271,
+      "signature": "b69f99537542b086408feefd5883e0c6c50708b4b440002e338032b0d09f14f4e57461b6d9b814936b5a6ce402bce251"
+    },
+    {
+      "network": "testnet",
+      "relays": [
+        "https://pl-us.testnet.drand.sh/cc9c398442737cbd141526600919edd69f1d6f9b4adb67e4d912fbc64341a9a5/public/33718272",
+        "https://pl-eu.testnet.drand.sh/v2/chains/cc9c398442737cbd141526600919edd69f1d6f9b4adb67e4d912fbc64341a9a5/rounds/33718272"
+      ],
+      "round": 33718272,
+      "signature": "a0e29060d8362d6d49fdb4c925ff8e18150f02f507ac9a71b70e8df572957bb16425753b7f95069f84e99d3731365fa7"
+    },
+    {
+      "network": "testnet",
+      "relays": [
+        "https://pl-us.testnet.drand.sh/cc9c398442737cbd141526600919edd69f1d6f9b4adb67e4d912fbc64341a9a5/public/33718273",
+        "https://pl-eu.testnet.drand.sh/v2/chains/cc9c398442737cbd141526600919edd69f1d6f9b4adb67e4d912fbc64341a9a5/rounds/33718273"
+      ],
+      "round": 33718273,
+      "signature": "a7d3b4c37c62043090bf8c1d1e41f8c9ba1f0483e110b88b1d00e0ee6d0f5f2c0831c8cb4d1c35ae7b55a8cb56e4a008"
+    },
+    {
+      "network": "testnet",
+      "relays": [
+        "https://pl-us.testnet.drand.sh/cc9c398442737cbd141526600919edd69f1d6f9b4adb67e4d912fbc64341a9a5/public/33718389",
+        "https://pl-eu.testnet.drand.sh/v2/chains/cc9c398442737cbd141526600919edd69f1d6f9b4adb67e4d912fbc64341a9a5/rounds/33718389"
+      ],
+      "round": 33718389,
+      "signature": "883053bbf328b1e4030b90a6498bc2d7eb4cabc1ba030a3ab332bc81fbe17170e9521d91374bd271ea6eaaeaa415e654"
+    },
+    {
+      "network": "mainnet",
+      "relays": [
+        "https://api.drand.sh/v2/chains/52db9ba70e0cc0f6eaf7803dd07447a1f5477735fd3f661792ba94600c84e971/rounds/1",
+        "https://api2.drand.sh/52db9ba70e0cc0f6eaf7803dd07447a1f5477735fd3f661792ba94600c84e971/public/1"
+      ],
+      "round": 1,
+      "signature": "b55e7cb2d5c613ee0b2e28d6750aabbb78c39dcc96bd9d38c2c2e12198df95571de8e8e402a0cc48871c7089a2b3af4b"
+    },
+    {
+      "network": "mainnet",
+      "relays": [
+        "https://api.drand.sh/v2/chains/52db9ba70e0cc0f6eaf7803dd07447a1f5477735fd3f661792ba94600c84e971/rounds/1000",
+        "https://api2.drand.sh/52db9ba70e0cc0f6eaf7803dd07447a1f5477735fd3f661792ba94600c84e971/public/1000"
+      ],
+      "round": 1000,
+      "signature": "b44679b9a59af2ec876b1a6b1ad52ea9b1615fc3982b19576350f93447cb1125e342b73a8dd2bacbe47e4b6b63ed5e39"
+    },
+    {
+      "network": "mainnet",
+      "relays": [
+        "https://api.drand.sh/v2/chains/52db9ba70e0cc0f6eaf7803dd07447a1f5477735fd3f661792ba94600c84e971/rounds/32527915",
+        "https://api2.drand.sh/52db9ba70e0cc0f6eaf7803dd07447a1f5477735fd3f661792ba94600c84e971/public/32527915"
+      ],
+      "round": 32527915,
+      "signature": "8000e730f333af1044fe67b52ced767d01c1c705519ef952616d2363ac4703c693eec1412d98c00f05318bba6f7fb5e6"
+    }
+  ]
+}

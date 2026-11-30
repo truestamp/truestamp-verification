@@ -41,6 +41,7 @@ defmodule Generator.Positive do
     "block-emergency-rotation" => "block",
     "block-rotation" => "block",
     "entropy_bitcoin" => "entropy_bitcoin",
+    "entropy_drand" => "entropy_drand",
     "entropy_nist" => "entropy_nist",
     "entropy_stellar" => "entropy_stellar",
     "item" => "item",
@@ -49,8 +50,8 @@ defmodule Generator.Positive do
   }
 
   # The network pins every positive proof passes POLICY under: the commitment pin of each
-  # chain, and the entropy pin of each source, which here are the same.
-  @pins %{"bitcoin" => "regtest", "stellar" => "testnet"}
+  # chain, and the entropy pin of each source, which here are the same, and drand's.
+  @pins %{"bitcoin" => "regtest", "drand" => "testnet", "stellar" => "testnet"}
 
   @empty_root "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 
@@ -370,7 +371,7 @@ defmodule Generator.Positive do
       {:subject_observation_hash, "/subject/observation_hash"},
       {:subject_root, {"/block/record/merkle_root", "/subject/inclusion_proof"}},
       {:subject_tree_size, "/subject/inclusion_proof/tree_size"}
-      | for source <- ~w(bitcoin nist stellar), o = "/observations/entropy_" <> source do
+      | for source <- ~w(bitcoin drand nist stellar), o = "/observations/entropy_" <> source do
           [
             {:observation_entropy_hash, o <> "/record/entropy_hash"},
             {:observation_observation_hash, o <> "/observation_hash"},
@@ -432,8 +433,12 @@ defmodule Generator.Positive do
       {:head, "/witnesses/block/record/height"},
       {:key_event_link, "/signing_key_event/block/record/metadata/key_event/public_key"},
       for(
-        source <- ~w(bitcoin nist stellar),
+        source <- ~w(bitcoin drand nist stellar),
         do: {:witness_entropy, "/subject/record/witness_hashes/entropy_" <> source}
+      ),
+      for(
+        e <- ~w(/subject/entropy /witnesses/entropy_drand /observations/entropy_drand/entropy),
+        do: {:drand_signature, e <> "/payload/signature"}
       ),
       for(
         e <- ~w(/subject/entropy /witnesses/entropy_stellar /observations/entropy_stellar/entropy),

@@ -30,6 +30,12 @@ defmodule Generator.Model do
   - EXPECTED_HASH (step 13) with the case's `expected_hash`, or `skip expected_hash_not_checked`
     without one; VERDICT (step 14) gives the label from the rows, the attribution and the
     submitted-before edge, and sets both edges to null when the label is `failed`.
+  - drand (SPEC.md 6.5), by either method, `:signature` unless the run says `:read`. Under
+    the signature method DERIVE checks each drand object's signature (part (f), with
+    Generator.Derive), SOURCES has no row for it, and a passing drand row gives its round time
+    as a candidate for the submitted-after edge, offline too, basis `drand_round_signed`.
+    Under the read method DERIVE makes no such row, and SOURCES reads the round from the
+    replay, as for any entropy object, basis `drand_round_read`.
   - A failure at steps 4 to 7 ends the run: each later step up to EXPECTED_HASH gives one row,
     `skip prior_failure`, with part null.
 
@@ -38,13 +44,15 @@ defmodule Generator.Model do
   failure of each of its checks, and the steps after SHAPE run as if it had passed. The failure
   it looked past keeps the external gate closed, so such a run reads nothing.
 
-  A report is `%{label, attribution, rows, trace, online, submitted_after,
+  A report is `%{label, attribution, rows, trace, edges?, submitted_after,
   submitted_before}`, each row `%{code, part, status, step}` in the order of SPEC.md 10.2,
   `trace` the trace of SPEC.md 10.6 (Generator.Derive.trace/2), nil when DERIVE did not run,
-  `online` whether the case is online, and each edge nil or `%{basis, instant, part}`.
+  `edges?` whether SPEC.md 13.1 compares the edges, as it does for an online case and for an
+  offline case whose proof carries a drand entropy object, and each edge nil or `%{basis,
+  instant, part}`.
   """
 
-  alias Generator.{Bytes, Derive, JCS, Keys, Parse, Pointer, Registry, Schema, Spec}
+  alias Generator.{Bytes, Derive, Drand, JCS, Keys, Parse, Pointer, Registry, Schema, Spec}
   alias Generator.Model.Online
 
   @steps ~w(CONFIGURATION READ PARSE ENVELOPE ENVIRONMENT KEY_BINDING SIGNATURE SHAPE POLICY
@@ -88,7 +96,8 @@ defmodule Generator.Model do
     key_event_link: "key_event_mismatch",
     head: "ordering_violation",
     chain_order_stellar: "ordering_violation",
-    chain_order_bitcoin: "ordering_violation"
+    chain_order_bitcoin: "ordering_violation",
+    drand_signature: "drand_signature_invalid"
   }
 
   @doc "Every step's name, in the order of SPEC.md 10.2."
@@ -97,22 +106,25 @@ defmodule Generator.Model do
   @doc """
   The output for the file `bytes` under the case configuration `config` (the `config` member
   of a case, with string names), where `files` holds every file under vectors/ by its path
-  from the repository's root: `{:bare, code, sub_reason}` or `{:report, report}`.
+  from the repository's root, by the drand method `method`, `:signature` or `:read` (SPEC.md
+  6.5): `{:bare, code, sub_reason}` or `{:report, report}`.
   """
-  def run(bytes, config, files), do: run(bytes, config, files, false)
+  def run(bytes, config, files, method \\ :signature),
+    do: run(bytes, config, files, method, false)
 
   @doc """
   The output of run/3 with no stop at steps 4 to 7, as if each failure there had passed: the
   gate's three rows, a SHAPE row for each failure of each of its checks, and every later step.
   A case that fails at steps 0 to 3 gives the same bare rejection.
   """
-  def past(bytes, config, files), do: run(bytes, config, files, true)
+  def past(bytes, config, files, method \\ :signature),
+    do: run(bytes, config, files, method, true)
 
-  defp run(bytes, config, files, past?) do
+  defp run(bytes, config, files, method, past?) when method in [:signature, :read] do
     with {:ok, run} <- configure(config, files),
          {:ok, document} <- Parse.read(bytes),
          :ok <- envelope(document) do
-      {:report, report(document, Map.put(run, :past, past?))}
+      {:report, report(document, Map.merge(run, %{past: past?, method: method}))}
     end
   end
 
@@ -123,7 +135,7 @@ defmodule Generator.Model do
   def expected({:report, report}) do
     expected = %{"label" => report.label, "rows" => Enum.map(report.rows, &compared/1)}
 
-    if report.online,
+    if report.edges?,
       do:
         Map.merge(expected, %{
           "submitted_after" => edge(report.submitted_after),
@@ -283,6 +295,7 @@ defmodule Generator.Model do
 
   defp report(document, run) do
     proof = document["proof"]
+    run = Map.put(run, :edges?, run.online != nil or Derive.drand_objects(proof) != [])
     k = Bytes.unb64u(document["signature"]["public_key"])
     opening = for step <- ~w(CONFIGURATION READ PARSE ENVELOPE), do: row("pass", nil, nil, step)
 
@@ -315,7 +328,7 @@ defmodule Generator.Model do
       attribution: attribution,
       rows: rows ++ skipped,
       trace: nil,
-      online: run.online != nil,
+      edges?: run.edges?,
       submitted_after: nil,
       submitted_before: nil
     }
@@ -482,10 +495,11 @@ defmodule Generator.Model do
 
   defp derived(proof, k, run, rows, attribution) do
     policy = policy(proof, run.pins)
-    derive = Derive.rows(proof, k, attribution)
+    derive = Derive.rows(proof, k, attribution, drand_method(run))
     derive_rows = Enum.map(derive, &derive_row/1)
     failed = Enum.any?(rows ++ policy ++ derive_rows, &(&1.status == "fail"))
-    {reads, edges} = reads(proof, run, failed, attribution)
+    signed = signed_candidates(proof, derive, run)
+    {reads, edges} = reads(proof, Map.put(run, :signed, signed), failed, attribution)
     rows = rows ++ policy ++ derive_rows ++ reads ++ [expected_hash(proof, run.expected_hash)]
     label = label(rows, attribution, edges)
 
@@ -498,9 +512,33 @@ defmodule Generator.Model do
       attribution: attribution,
       rows: rows,
       trace: Derive.trace(proof, derive),
-      online: run.online != nil
+      edges?: run.edges?
     })
   end
+
+  # The run's drand method as Generator.Derive takes it: the signature method under the run's
+  # drand entropy pin, or the read method.
+  defp drand_method(%{method: :read}), do: :read
+  defp drand_method(%{method: :signature, pins: pins}), do: {:signature, pins["entropy"]["drand"]}
+
+  # The candidates for the submitted-after edge of the drand rows of DERIVE that passed, in
+  # row order: each object's round time, computed from the pins of the chain its drand entropy
+  # pin names, basis drand_round_signed (SPEC.md 6.5 and 11.2).
+  defp signed_candidates(proof, derive, %{method: :signature, pins: pins}) do
+    network = pins["entropy"]["drand"]
+
+    for %{check: :drand_signature, status: "pass", part: part} <- derive do
+      round = Pointer.get(proof, String.replace_suffix(part, "/signature", "/round"))
+
+      %{
+        basis: "drand_round_signed",
+        instant: Drand.round_text(network, round),
+        part: part
+      }
+    end
+  end
+
+  defp signed_candidates(_proof, _derive, _run), do: []
 
   defp label(rows, attribution, edges) do
     cond do
@@ -514,10 +552,10 @@ defmodule Generator.Model do
 
   # Steps 10 to 12, with the external gate decided once, when DERIVE ends: open when the case
   # is online and no row so far has failed (SPEC.md 10.2).
-  defp reads(proof, %{online: online}, false, attribution) when online != nil,
-    do: open(proof, online, attribution)
+  defp reads(proof, %{online: online} = run, false, attribution) when online != nil,
+    do: open(proof, run, attribution)
 
-  defp reads(proof, _run, failed, _attribution) do
+  defp reads(proof, run, failed, _attribution) do
     closed = if failed, do: "prior_failure", else: "offline"
 
     window =
@@ -525,20 +563,24 @@ defmodule Generator.Model do
         do: row("skip", "prior_failure", nil, "WINDOW"),
         else: row("info", "window_not_established", nil, "WINDOW")
 
-    {chain(proof, closed) ++ sources(proof, closed) ++ [window],
-     %{submitted_after: nil, submitted_before: nil}}
+    # Offline, only the drand rows of DERIVE give a candidate, under the signature method
+    # (SPEC.md 11.2); no submitted-before edge is drawn.
+    {_rows, edges} = Online.window([], run.signed, failed, subject_id(proof))
+
+    {chain(proof, closed) ++ sources(proof, closed, run.method) ++ [window],
+     %{edges | submitted_before: nil}}
   end
 
   # The gate open: each CHAIN and SOURCES row read from the replay, in document order,
   # KEY_EVENT_COMMITMENT from its inputs, and WINDOW from the candidates of the rows that
   # passed (Generator.Model.Online).
-  defp open(proof, online, attribution) do
+  defp open(proof, %{online: online, signed: signed, method: method}, attribution) do
     chain =
       for part <- in_order(proof, entries(proof) ++ genesis_bitcoin(proof)),
           do: {part, Online.chain(proof, part, online)}
 
     sources =
-      for part <- in_order(proof, entropy_objects(proof)),
+      for part <- in_order(proof, read_objects(proof, method)),
           do: {part, Online.source(proof, part, online)}
 
     chain_rows = Enum.map(chain, &read_row(&1, "CHAIN"))
@@ -547,7 +589,7 @@ defmodule Generator.Model do
     failed? = Enum.any?(rows, &(&1.status == "fail"))
 
     {window, edges} =
-      Online.window(candidates(chain), candidates(sources), failed?, subject_id(proof))
+      Online.window(candidates(chain), signed ++ candidates(sources), failed?, subject_id(proof))
 
     window_rows = for {status, code, part} <- window, do: row(status, code, part, "WINDOW")
     {rows ++ window_rows, edges}
@@ -654,13 +696,20 @@ defmodule Generator.Model do
       else: rows
   end
 
-  # Step 11, offline: one row for each entropy object, in document order.
-  defp sources(proof, closed) do
+  # Step 11, offline: one row for each entropy object SOURCES reads, in document order.
+  defp sources(proof, closed, method) do
     proof
-    |> entropy_objects()
+    |> read_objects(method)
     |> Enum.map(&row("skip", closed, &1, "SOURCES"))
     |> in_document_order(proof)
   end
+
+  # The entropy objects SOURCES reads: every one, but under the signature method a drand
+  # object, which DERIVE has checked (SPEC.md 10.2 step 11).
+  defp read_objects(proof, :read), do: entropy_objects(proof)
+
+  defp read_objects(proof, :signature),
+    do: entropy_objects(proof) -- Derive.drand_objects(proof)
 
   # Step 13.
   defp expected_hash(_proof, nil),

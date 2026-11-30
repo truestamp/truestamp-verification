@@ -37,7 +37,7 @@
 /proof/witnesses/block/block_hash 940829eb0fc4717dac15092189394ef52fbbfda555ef5ff0f4c3878fb374a98e
 /proof/witnesses/block/record/signing_key_id 9602c03e
 /signature/value valid
-digest 0f9d58e08cc90702b62db95e61b2dd54887bbff56b532595fcb9106edde753a6
+digest f930b528358f0734dead768d0cb4fcf791fe0af5258110bd03dcc4b7e6a4ae8c
 environment test
 keyring match
 submitted_after none
