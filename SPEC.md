@@ -372,17 +372,17 @@ envelope with sorted keys and no whitespace. The envelope adds 217 octets to |JC
 
 | Proof | Typical, full | Typical, reference | Typical, none | Worst, full |
 |---|---|---|---|---|
-| item | 17,213 | 7,580 | 7,440 | 56,601 |
-| entropy_nist | 15,655 | 6,022 | 5,882 | 33,964 |
-| entropy_stellar | 15,563 | 5,930 | 5,790 | 33,844 |
-| entropy_bitcoin | 15,543 | 5,910 | 5,770 | 33,831 |
-| entropy_drand | 15,559 | 5,926 | 5,786 | 33,839 |
-| block | 14,868 | 5,235 | 5,095 | 31,179 |
-| beacon | 17,726 | 8,093 | 7,953 | 41,951 |
+| item | 17,506 | 7,580 | 7,440 | 56,894 |
+| entropy_nist | 15,948 | 6,022 | 5,882 | 34,257 |
+| entropy_stellar | 15,856 | 5,930 | 5,790 | 34,137 |
+| entropy_bitcoin | 15,836 | 5,910 | 5,770 | 34,124 |
+| entropy_drand | 15,852 | 5,926 | 5,786 | 34,132 |
+| block | 15,161 | 5,235 | 5,095 | 31,472 |
+| beacon | 18,019 | 8,093 | 7,953 | 42,244 |
 
-For items, the served size is at most 36,121 + |JCS(claims)| octets in full mode (26,488 by
+For items, the served size is at most 36,414 + |JCS(claims)| octets in full mode (26,488 by
 reference, 26,348 with none), plus at most 24 octets for `"environment":"staging",`. The
-worst staging item is 56,625 octets, under MAX_DOCUMENT_OCTETS, so every committed subject
+worst staging item is 56,918 octets, under MAX_DOCUMENT_OCTETS, so every committed subject
 has a proof that fits.
 
 ### 3.9 The item code
@@ -1032,8 +1032,8 @@ Truestamp issues proofs under one text at a time, the current text, which this s
 prints. A proof carries the text it was issued under, and a verifier accepts the current
 text and every earlier one (below).
 
-The current text: 29 rows, 9,756 octets under JCS, digest
-`cc0cc252b89ae7bceb9c8a69b42544b828e4f0171ffe2868641d1e0e09bef377`. Every value is printable
+The current text: 29 rows, 10,049 octets under JCS, digest
+`032062aec02be55f4fdf00a6fe9d07c4dbef8dcf472f13981220f85549b159f5`. Every value is printable
 ASCII with no `"` or `\`. To reproduce the digest, parse the object below, serialize it
 with sorted keys and no whitespace (exactly JCS for this object), and hash it:
 `hashlib.sha256(json.dumps(obj, sort_keys=True, separators=(",", ":")).encode()).hexdigest()`.
@@ -1044,7 +1044,7 @@ with sorted keys and no whitespace (exactly JCS for this object), and hash it:
   "bitcoin": "raw_transaction is a transaction serialized without witness data (BIP 144 marker, flag and witnesses removed), with at least one input; transaction_hash = rev(SHA-256d(raw_transaction)); exactly one output script begins 0x6a and it is 0x6a 0x20 followed by the 32 bytes epoch.epoch_hash's hex spells, in that order; txoutproof is a BIP 37 merkleblock: an 80-byte header, total_txs, and a partial Merkle tree that places transaction_hash under header_merkle_root; header_hash = rev(SHA-256d(header)) and meets the target in the header nBits; header_merkle_root = rev(the header Merkle root field); header_time = the header nTime; header_hash is the best-chain block at height on network, and that block has total_txs transactions; network is the verifier's pinned Bitcoin network, and nothing in this proof decides it",
   "block_hash": "SHA-256(0x31 || JCS(record))",
   "chain_order": "a Stellar entropy object sequence is below the ledger of a top-level stellar commitment on the same network; a Bitcoin entropy object height is at or below the height of a top-level bitcoin commitment on the same network",
-  "checks": "compute each hash this text defines from its preimage as carried and compare it with the value the proof carries for it; every merkle_path, and every comparison of one hash with another, starts from the computed value, never the carried one",
+  "checks": "compute each hash this text defines from its preimage as carried and compare it with the value the proof carries for it; every comparison of one hash with another uses the computed value, never the carried one; every merkle_path starts from a computed hash, never a carried one, and walks with the carried proof.leaf_index, proof.tree_size and proof.path, as the merkle_path row says; a comparison of two carried values, such as inclusion_proof.tree_size = leaf_count, only compares them, and neither one replaces the other in a walk",
   "claims": "the submitter's statements exactly as submitted, attested as submitted and never as true; hash is lowercase hex of the length hash_type fixes (for example md5 32, sha1 40, sha256 64) and is never recomputed; timestamp is a time the submitter claims and never an edge of the submission window; nonce, if present, is 1 to 32 bytes in lowercase hex",
   "claims_hash": "SHA-256(0x10 || JCS(claims))",
   "drand": "a drand entropy object is the round numbered round of the drand chain the verifier pins for network, scheme bls-unchained-g1-rfc9380 on BLS12-381, whose public key, genesis_time and period are pinned with the specification, and nothing in this proof decides that chain; signature is a compressed G1 point in its one canonical encoding, in the prime-order subgroup and not the identity, with e(signature, g2) = e(H(m), public key), where g2 generates G2, m is the SHA-256 of round as 8 big-endian bytes, and H hashes m to G1 by RFC 9380 with the DST BLS_SIG_BLS12381G1_XMD:SHA-256_SSWU_RO_NUL_; a verifier without BLS12-381 may instead read round from a relay of that chain and compare signature with the one returned; the round time is genesis_time + (round - 1) * period, in Unix seconds",
@@ -1072,16 +1072,21 @@ with sorted keys and no whitespace (exactly JCS for this object), and hash it:
 }
 ```
 
-**Earlier texts.** The genesis text, digest
-`c0d70826d7501d5089184d1947bad3dcc33c3172269d425f16fc0025ed07df49`, has 28 rows and 8,720
-octets under JCS. It is the current text without the `drand` row, with `encoding` naming
-no drand signature, and with `submitted_after` drawing the edge from NIST, Stellar and
-Bitcoin alone, as these rules stood before drand became an entropy source (section 6.5).
-Truestamp issued proofs under it until the current text replaced it, and those proofs carry
-it in full or by reference. Its exact bytes are in `spec/constructions/` (section 9), and
-its digest stays in CONSTRUCTIONS_ACCEPTED (section 7.2). No verifier interprets a text
-(section 7.1), so a proof that carries it is verified exactly as one that carries the
-current text.
+**Earlier texts.** Truestamp issued proofs under each of these until a later text replaced
+it, and those proofs carry it in full or by reference. The drand text, digest
+`cc0cc252b89ae7bceb9c8a69b42544b828e4f0171ffe2868641d1e0e09bef377`, has 29 rows and 9,756 octets under JCS.
+It is the current text with an earlier `checks` row, which said that every merkle_path,
+and every comparison of one hash with another, starts from the computed value, never the
+carried one, and did not say that a walk takes its leaf index, tree size and path as
+carried; one session of its agent test (section 7.4) read that as walking with a record's
+leaf_count in place of a carried tree_size. The genesis text, digest
+`c0d70826d7501d5089184d1947bad3dcc33c3172269d425f16fc0025ed07df49`, has 28 rows and 8,720 octets under JCS.
+It is the drand text without the `drand` row, with `encoding` naming no drand signature,
+and with `submitted_after` drawing the edge from NIST, Stellar and Bitcoin alone, as these
+rules stood before drand became an entropy source (section 6.5). Their exact bytes are in
+`spec/constructions/` (section 9), and their digests stay in CONSTRUCTIONS_ACCEPTED
+(section 7.2). No verifier interprets a text (section 7.1), so a proof that carries an
+earlier text is verified exactly as one that carries the current text.
 
 Among the rules the text leaves to this document are parsing's size cap, byte order mark
 and overflow (section 10.1), canonical base64url (section 2.4), POLICY's network equality
@@ -1091,12 +1096,13 @@ signature and the load checks of the drand pins (sections 6.5 and 9), an inverte
 (section 10.4). For
 everything else it summarizes, its `specification` row makes this document govern.
 
-The `checks` row stops a walk from starting at a carried value (the graft defect), and the
-`keyring` row stops a self-signed proof from passing as Truestamp's. The CI of each of
+The `checks` row stops a walk from starting at a carried value (the graft defect) or from
+walking with a record's value in place of a carried one, and the `keyring` row stops a
+self-signed proof from passing as Truestamp's. The CI of each of
 Truestamp's implementations extracts every `SHA-256(0xNN || ...)` in the text and asserts
 that the byte and the preimage name match the registry, in the current text and in each
 earlier one, and that the current text's set of rows equals this one. Reference mode saves
-9,633 octets per proof, and `none` 140 more.
+9,926 octets per proof, and `none` 140 more.
 
 ### 7.4 The agent-sufficiency acceptance test
 
@@ -1664,7 +1670,8 @@ operator pin (below).
 | `value-classes.json` | the value classes of section 3.7, by JSON Pointer pattern |
 | `schema.json` | the closed schema of the envelope and of every type |
 | `constructions/c0d70826d7501d5089184d1947bad3dcc33c3172269d425f16fc0025ed07df49.json` | the genesis text, an earlier text of section 7.3, as its exact JCS bytes |
-| `constructions/cc0cc252b89ae7bceb9c8a69b42544b828e4f0171ffe2868641d1e0e09bef377.json` | the current text of section 7.3, as its exact JCS bytes |
+| `constructions/cc0cc252b89ae7bceb9c8a69b42544b828e4f0171ffe2868641d1e0e09bef377.json` | the drand text, an earlier text of section 7.3, as its exact JCS bytes |
+| `constructions/032062aec02be55f4fdf00a6fe9d07c4dbef8dcf472f13981220f85549b159f5.json` | the current text of section 7.3, as its exact JCS bytes |
 | `keyring.production.json` | the compiled pin of section 8.3, a keyring in the form of section 10.2, step 0 |
 | `keys.nonproduction.json` | the public keys of the dev, test and staging environments, as `{keys}`, one object per key: `{environment, key_id, public_key}`, with `public_key` a B64U32 and `key_id` its key id |
 | `reason-codes.json` | the table of section 12.1, one object per row, in the table's order, with `sub_reasons` on the rows of `malformed_json` and `invalid_envelope` (section 12.1) |
@@ -3270,10 +3277,11 @@ section 10 reports that check. Each class below says what its cases assert.
 - **Sameness.** Each sound proof re-indented, with CRLF line ends, a trailing newline,
   members reordered, strings escaped and `1.0` for an integer gives exactly the original's
   rows and trace (section 3.1). Each sound proof in the reference mode and in mode `none`
-  gives the original's verdict (section 7.2). Each sound proof with no drand object, as
-  Truestamp issued proofs before drand, gives exactly the original's rows and trace when it
-  carries the genesis text of section 7.3 in full, and the original's rows when it names
-  that text by reference, so an earlier text stays accepted. `1e-400` in claims is read as
+  gives the original's verdict (section 7.2). Each sound proof gives exactly the
+  original's rows and trace when it carries an earlier text of section 7.3 in full, and
+  the original's rows when it names that text by reference, so an earlier text stays
+  accepted: under the genesis text, each sound proof with no drand object, as Truestamp
+  issued proofs before drand, and under the drand text, every sound proof. `1e-400` in claims is read as
   0 and passes.
   A claims number spelled with 637 characters reads as the binary64 value nearest it,
   75.75960580580087, and passes, and `1.7976931348623158e308` in claims reads as the

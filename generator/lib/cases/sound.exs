@@ -19,8 +19,9 @@ defmodule Generator.Cases.Sound do
     with `.0`, gives exactly the sound case's rows and trace (`sameness-format-<name>`). Each
     sound proof in the reference mode and in mode `none`, signed again, gives the sound case's
     rows, so its verdict (`sameness-reference-<name>`, `sameness-none-<name>`). Each sound
-    proof with no drand object, carrying an earlier accepted text in full and naming it by
-    reference, signed again, gives the sound case's rows, and in full its trace too
+    proof, carrying an earlier accepted text in full and naming it by reference, signed
+    again, when that text has every row the proof's DERIVE names (so under the genesis text
+    only the proofs with no drand object), gives the sound case's rows, and in full its trace too
     (`sameness-text_<d>-<name>`, `sameness-reference_<d>-<name>`, <d> the first 8 hex digits
     of that text's digest), so accepted texts stay accepted (SPEC.md 7.2). `1e-400` in
     claims reads as 0 and passes (`sameness-underflow`); a claims number spelled with 637
@@ -161,12 +162,13 @@ defmodule Generator.Cases.Sound do
 
   defp reference(digest), do: "https://www.truestamp.com/.well-known/constructions-#{digest}.json"
 
-  # Each sound proof with no drand object, as Truestamp issued proofs before drand was an
-  # entropy source, under each earlier accepted text, signed again: carrying that text in full,
-  # which gives exactly the sound case's rows and trace, since no row of DERIVE names a row
-  # that text lacks (`sameness-text_<d>-<name>`), and naming it by reference, which gives the
-  # sound case's rows (`sameness-reference_<d>-<name>`), <d> the first 8 hex digits of its
-  # digest. A verifier that accepted only the current text would fail each at SHAPE.
+  # Each sound proof under each earlier accepted text, signed again, when that text has every
+  # row the proof's DERIVE names: a drand object needs the `drand` row, so under the genesis
+  # text only the proofs with no drand object, as Truestamp issued proofs before drand was an
+  # entropy source. Carrying that text in full gives exactly the sound case's rows and trace
+  # (`sameness-text_<d>-<name>`), and naming it by reference gives the sound case's rows
+  # (`sameness-reference_<d>-<name>`), <d> the first 8 hex digits of its digest. A verifier
+  # that accepted only the current text would fail each at SHAPE.
   defp earlier_texts(names, sound) do
     {current, _bytes} = Spec.constructions_current()
 
@@ -175,7 +177,7 @@ defmodule Generator.Cases.Sound do
         text = Spec.json!(bytes, "spec/constructions/#{digest}.json"),
         name <- names,
         %{proof: proof} = sound[name],
-        Derive.drand_objects(proof) == [],
+        Derive.drand_objects(proof) == [] or Map.has_key?(text, "drand"),
         short = binary_part(digest, 0, 8) do
       full = Case.sign(%{proof | "constructions" => text})
       by_reference = Case.sign(%{proof | "constructions" => reference(digest)})

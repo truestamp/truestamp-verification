@@ -32,7 +32,7 @@
 /proof/subject/observation_hash 0ea1fef406769b80a1f91ad329c7a70335dbf7550c84bfcd3ae7fd421e31424c
 /proof/subject/record/entropy_hash 90fafb4cd2143eeab790271547f961154725f5df9b4b331d94790815a0569687
 /signature/value valid
-digest 4c51d7e8d3acf1d857c2b060ec13e3cac582756811af54668bf85fe93443ef57
+digest 3a2a27cab794b85eb81b463bc9dfdb79b3627fdcece235d10ea7e547345d57d3
 environment staging
 keyring match
 submitted_after none

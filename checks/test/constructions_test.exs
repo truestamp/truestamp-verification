@@ -20,13 +20,15 @@ defmodule Truestamp.Verification.ConstructionsTest do
   for file <- @files, do: @external_resource(file)
 
   # Every constructions digest ever in CONSTRUCTIONS_ACCEPTED, oldest first: the genesis text,
-  # which Truestamp issued proofs under from September 2026, and the current text, which added
-  # drand. A text is only ever added to this list and to spec/constructions/, never removed:
+  # which Truestamp issued proofs under from September 2026; the drand text, which added drand
+  # in November 2026; and the current text, which says a walk takes its leaf index, tree size
+  # and path as carried. A text is only ever added to this list and to spec/constructions/, never removed:
   # a proof carries its text in full or by its digest, so removing one would make every
   # verifier built from this repository fail proofs already issued with construction_mismatch.
   @ever_accepted [
     "c0d70826d7501d5089184d1947bad3dcc33c3172269d425f16fc0025ed07df49",
-    "cc0cc252b89ae7bceb9c8a69b42544b828e4f0171ffe2868641d1e0e09bef377"
+    "cc0cc252b89ae7bceb9c8a69b42544b828e4f0171ffe2868641d1e0e09bef377",
+    "032062aec02be55f4fdf00a6fe9d07c4dbef8dcf472f13981220f85549b159f5"
   ]
 
   defp spec_md, do: File.read!(@spec_md)

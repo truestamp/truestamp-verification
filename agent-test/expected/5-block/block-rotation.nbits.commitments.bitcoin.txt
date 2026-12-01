@@ -33,7 +33,7 @@
 /proof/signing_key_event/commitments/stellar/epoch/record/merkle_root cc958381313232139118d055215f762739c4e7fdef4d120560a5ce2929b0d31e
 /proof/signing_key_event/commitments/stellar/inclusion_proof/tree_size 3
 /signature/value valid
-digest 478769995213f773e4965f19d85b70a9b0382fbd4349f26741ab47f0e6ba62e1
+digest 97dddf746c7b023f82811af23b1997c48426432ba85093a4d2677405564580c2
 environment test
 keyring match
 submitted_after none

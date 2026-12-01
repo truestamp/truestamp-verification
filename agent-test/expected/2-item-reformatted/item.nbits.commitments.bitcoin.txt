@@ -39,7 +39,7 @@
 /proof/witnesses/block/record/signing_key_id 9602c03e
 /proof/witnesses/entropy_drand/payload/signature valid
 /signature/value valid
-digest ba450a9b14ae72c4e4955b602dde018549856c781d5e14533833cb8b8df38633
+digest 491c9ed315bd128ffacce4ea55c2d872092109ea15daf9995e76f7d05c404ec7
 environment test
 keyring match
 submitted_after none
