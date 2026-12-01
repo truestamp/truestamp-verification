@@ -1367,11 +1367,14 @@ once, in any order, and exits 0:
   block record's `signing_key_id`; and a rotation's handover has lines at the event's
   `previous_key_id`, `height` and `previous_block_hash`.
 - `digest <hex>`: the 32 bytes the proof's signature signs, in lowercase hex.
-- `<pointer> valid` or `<pointer> invalid` for each Ed25519 signature: `/signature/value`
-  for the proof's own, and the pointer of each `handover_signature`.
-- `<pointer> valid` or `<pointer> invalid` for each drand `signature`, by the text's `drand`
-  row under your pinned drand chain, such as
-  `/proof/witnesses/entropy_drand/payload/signature`.
+- `<pointer> valid` or `<pointer> invalid` for each Ed25519 signature the proof carries:
+  `/signature/value` for the proof's own, and the pointer of each `handover_signature`. A
+  `handover_signature` the proof does not carry has no line, even where the text requires
+  one.
+- `<pointer> valid` or `<pointer> invalid` for each drand `signature` the proof carries, by
+  the text's `drand` row under your pinned drand chain, such as
+  `/proof/witnesses/entropy_drand/payload/signature`. Each has its line even when another
+  check of its entropy object, such as its `entropy_hash`, fails.
 - `keyring match` or `keyring no-match`: whether the proof's `signature.public_key` is a
   key in the keyring.
 - `environment <value>`: the proof's `environment` member, or `prod` when it has none.
