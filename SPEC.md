@@ -1380,7 +1380,8 @@ once, in any order, and exits 0:
 - `environment <value>`: the proof's `environment` member, or `prod` when it has none.
 - `submitted_after <instant>` and `submitted_before <instant>`: the two edges of the
   submission window, each an RFC 3339 UTC time, or `none` for an edge the proof does not
-  establish. When any check fails, both are `none`.
+  establish. When any check fails, both are `none`, and a `keyring no-match` counts as a
+  failed check here.
 
 Compute every value, and never print one you did not compute. `verify.py` will also run on
 flawed proofs of the same shape, each with a replay file of the same form.
